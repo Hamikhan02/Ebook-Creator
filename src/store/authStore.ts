@@ -32,12 +32,13 @@ export const useAuthStore = create<AuthStore>()(
           const response = await authAPI.login(email, password);
           const { user, token } = response.data;
           
+          // Store token in localStorage (static token)
           localStorage.setItem('token', token);
           set({ user, isAuthenticated: true, loading: false });
           
           return { success: true };
         } catch (error: any) {
-          const errorMessage = error.response?.data?.message || 'Login failed';
+          const errorMessage = error.message || 'Login failed';
           set({ error: errorMessage, loading: false });
           return { success: false, error: errorMessage };
         }
@@ -49,12 +50,13 @@ export const useAuthStore = create<AuthStore>()(
           const response = await authAPI.register(name, email, password);
           const { user, token } = response.data;
           
+          // Store token in localStorage (static token)
           localStorage.setItem('token', token);
           set({ user, isAuthenticated: true, loading: false });
           
           return { success: true };
         } catch (error: any) {
-          const errorMessage = error.response?.data?.message || 'Registration failed';
+          const errorMessage = error.message || 'Registration failed';
           set({ error: errorMessage, loading: false });
           return { success: false, error: errorMessage };
         }
@@ -64,7 +66,7 @@ export const useAuthStore = create<AuthStore>()(
         try {
           await authAPI.logout();
         } catch (error) {
-          // Ignore logout errors
+          // Ignore logout errors in static mode
         } finally {
           localStorage.removeItem('token');
           
@@ -82,7 +84,7 @@ export const useAuthStore = create<AuthStore>()(
           set({ user: response.data.user, loading: false });
           return { success: true };
         } catch (error: any) {
-          const errorMessage = error.response?.data?.message || 'Profile update failed';
+          const errorMessage = error.message || 'Profile update failed';
           set({ error: errorMessage, loading: false });
           return { success: false, error: errorMessage };
         }

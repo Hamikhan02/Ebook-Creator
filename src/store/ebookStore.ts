@@ -117,7 +117,7 @@ export const useEbookStore = create<EbookStore>()(
       createProject: async () => {
         try {
           set({ loading: true, error: null });
-          console.log('Creating project...');
+          console.log('Creating project with static data...');
           
           const response = await projectsAPI.create({
             title: 'Untitled Project',
@@ -126,7 +126,6 @@ export const useEbookStore = create<EbookStore>()(
           });
           
           console.log('Project created:', response.data);
-          // The backend returns { message: ..., project: projectData }
           const apiProject = response.data.project || response.data;
           
           // Transform API project to frontend format
@@ -143,33 +142,8 @@ export const useEbookStore = create<EbookStore>()(
           console.log('Project set as current:', transformedProject.id);
         } catch (error: any) {
           console.error('Create project error:', error);
-          
-          // Fallback mode when backend is not available
-          if (error.code === 'ERR_NETWORK' || error.message.includes('Network Error')) {
-            console.log('Backend not available, using fallback mode');
-            const fallbackProject = {
-              id: `project-${Date.now()}`,
-              title: 'Untitled Project',
-              description: '',
-              author: 'Anonymous',
-              createdAt: new Date().toISOString(),
-              updatedAt: new Date().toISOString(),
-              chapters: [],
-              collaborators: []
-            };
-            
-            set((state) => ({
-              projects: [...state.projects, fallbackProject],
-              currentProject: fallbackProject,
-              chapters: [],
-              loading: false,
-              error: 'Working offline - backend server not connected'
-            }));
-            return;
-          }
-          
           set({ 
-            error: error.response?.data?.message || error.message || 'Failed to create project', 
+            error: error.message || 'Failed to create project', 
             loading: false 
           });
         }
@@ -191,7 +165,6 @@ export const useEbookStore = create<EbookStore>()(
           console.log('Project API response:', projectResponse.data);
           console.log('Chapters API response:', chaptersResponse.data);
           
-          // The backend returns { project: projectData } and { chapters: chaptersData }
           const apiProject = projectResponse.data.project || projectResponse.data;
           const apiChapters = chaptersResponse.data.chapters || chaptersResponse.data;
           
@@ -220,8 +193,6 @@ export const useEbookStore = create<EbookStore>()(
           console.log('Project set successfully as currentProject');
         } catch (error: any) {
           console.error('Set current project error:', error);
-          console.error('Error response:', error.response?.data);
-          console.error('Error status:', error.response?.status);
           
           // Fallback mode - find project locally
           const state = get();
@@ -229,19 +200,18 @@ export const useEbookStore = create<EbookStore>()(
           
           if (localProject) {
             console.log('Using local project data (offline mode)');
-            console.log('Local project:', JSON.stringify(localProject, null, 2));
             set({
               currentProject: localProject,
               chapters: localProject.chapters || [],
               currentChapter: null,
               loading: false,
-              error: 'Working offline - backend server not connected'
+              error: 'Working in static mode'
             });
             return;
           }
           
           set({ 
-            error: error.response?.data?.message || error.message || 'Failed to load project', 
+            error: error.message || 'Failed to load project', 
             loading: false 
           });
         }
@@ -265,12 +235,10 @@ export const useEbookStore = create<EbookStore>()(
           // Use the backend _id for the API call
           const backendProjectId = project._id || project.id;
           console.log('Using backend project ID:', backendProjectId);
-          console.log('Project object:', JSON.stringify(project, null, 2));
           
           const response = await projectsAPI.update(backendProjectId, { title });
           console.log('Update project title response:', response.data);
           
-          // The backend returns { message: ..., project: projectData }
           const apiProject = response.data.project || response.data;
           
           // Transform API project to frontend format
@@ -288,9 +256,8 @@ export const useEbookStore = create<EbookStore>()(
           }));
         } catch (error: any) {
           console.error('Update project title error:', error);
-          console.error('Error response:', error.response?.data);
           set({ 
-            error: error.response?.data?.message || 'Failed to update project', 
+            error: error.message || 'Failed to update project', 
             loading: false 
           });
         }
@@ -307,7 +274,6 @@ export const useEbookStore = create<EbookStore>()(
           console.log('=== DELETE PROJECT DEBUG ===');
           console.log('Frontend projectId:', projectId);
           console.log('Backend projectId (_id):', backendProjectId);
-          console.log('Project object:', project);
           
           await projectsAPI.delete(backendProjectId);
           
@@ -321,7 +287,7 @@ export const useEbookStore = create<EbookStore>()(
         } catch (error: any) {
           console.error('Delete project error:', error);
           set({ 
-            error: error.response?.data?.message || 'Failed to delete project', 
+            error: error.message || 'Failed to delete project', 
             loading: false 
           });
         }
@@ -342,9 +308,6 @@ export const useEbookStore = create<EbookStore>()(
           
           const projectId = state.currentProject._id || state.currentProject.id;
           console.log('Creating chapter for project ID:', projectId);
-          console.log('Original project._id:', state.currentProject._id);
-          console.log('Transformed project.id:', state.currentProject.id);
-          console.log('Full currentProject object:', JSON.stringify(state.currentProject, null, 2));
           
           // Check if projectId is valid
           if (!projectId) {
@@ -363,13 +326,10 @@ export const useEbookStore = create<EbookStore>()(
             order: state.chapters.length
           };
           console.log('Chapter data being sent:', chapterData);
-          console.log('ProjectId type:', typeof projectId);
-          console.log('ProjectId value:', JSON.stringify(projectId));
           
           const response = await chaptersAPI.create(chapterData);
           
           console.log('Chapter created successfully:', response.data);
-          // The backend returns { message: ..., chapter: chapterData }
           const apiChapter = response.data.chapter || response.data;
           
           // Transform API chapter to frontend format
@@ -383,35 +343,8 @@ export const useEbookStore = create<EbookStore>()(
           }));
         } catch (error: any) {
           console.error('Add chapter error:', error);
-          console.error('Error response:', error.response?.data);
-          console.error('Error status:', error.response?.status);
-          
-          // Fallback mode when backend is not available
-          if (error.code === 'ERR_NETWORK' || error.message.includes('Network Error')) {
-            console.log('Backend not available, creating chapter locally');
-            const fallbackChapter = {
-              id: `chapter-${Date.now()}`,
-              title: `Chapter ${state.chapters.length + 1}`,
-              content: '',
-              order: state.chapters.length,
-              createdAt: new Date().toISOString(),
-              updatedAt: new Date().toISOString(),
-              status: 'draft' as const,
-              wordCount: 0,
-              estimatedReadTime: 0
-            };
-            
-            set((state) => ({
-              chapters: [...state.chapters, fallbackChapter],
-              currentChapter: fallbackChapter,
-              loading: false,
-              error: 'Working offline - backend server not connected'
-            }));
-            return;
-          }
-          
           set({ 
-            error: error.response?.data?.message || error.message || 'Failed to create chapter', 
+            error: error.message || 'Failed to create chapter', 
             loading: false 
           });
         }
@@ -431,8 +364,6 @@ export const useEbookStore = create<EbookStore>()(
         try {
           console.log('=== UPDATE CHAPTER CONTENT DEBUG ===');
           console.log('Updating chapter with ID:', chapterId);
-          console.log('Chapter ID type:', typeof chapterId);
-          console.log('Current chapter:', state.currentChapter);
           console.log('Update data:', { content: content?.substring(0, 100) + '...', title });
           
           set({ loading: true, error: null });
@@ -442,7 +373,6 @@ export const useEbookStore = create<EbookStore>()(
           });
           
           console.log('Update response:', response.data);
-          // The backend returns { message: ..., chapter: chapterData }
           const apiChapter = response.data.chapter || response.data;
           
           // Transform API chapter to frontend format
@@ -460,9 +390,8 @@ export const useEbookStore = create<EbookStore>()(
           }));
         } catch (error: any) {
           console.error('Update chapter content error:', error);
-          console.error('Error response:', error.response?.data);
           set({ 
-            error: error.response?.data?.message || 'Failed to update chapter', 
+            error: error.message || 'Failed to update chapter', 
             loading: false 
           });
         }
@@ -475,15 +404,12 @@ export const useEbookStore = create<EbookStore>()(
         try {
           console.log('=== UPDATE CHAPTER TITLE DEBUG ===');
           console.log('Updating chapter title with ID:', chapterId);
-          console.log('Chapter ID type:', typeof chapterId);
-          console.log('Current chapter:', state.currentChapter);
           console.log('Update data:', { title });
           
           set({ loading: true, error: null });
           const response = await chaptersAPI.update(chapterId, { title });
           
           console.log('Update response:', response.data);
-          // The backend returns { message: ..., chapter: chapterData }
           const apiChapter = response.data.chapter || response.data;
           
           // Transform API chapter to frontend format
@@ -501,9 +427,8 @@ export const useEbookStore = create<EbookStore>()(
           }));
         } catch (error: any) {
           console.error('Update chapter title error:', error);
-          console.error('Error response:', error.response?.data);
           set({ 
-            error: error.response?.data?.message || 'Failed to update chapter title', 
+            error: error.message || 'Failed to update chapter title', 
             loading: false 
           });
         }
@@ -521,7 +446,7 @@ export const useEbookStore = create<EbookStore>()(
           }));
         } catch (error: any) {
           set({ 
-            error: error.response?.data?.message || 'Failed to delete chapter', 
+            error: error.message || 'Failed to delete chapter', 
             loading: false 
           });
         }
@@ -555,7 +480,7 @@ export const useEbookStore = create<EbookStore>()(
           });
         } catch (error: any) {
           set({ 
-            error: error.response?.data?.message || 'Failed to reorder chapters', 
+            error: error.message || 'Failed to reorder chapters', 
             loading: false 
           });
         }
@@ -569,8 +494,6 @@ export const useEbookStore = create<EbookStore>()(
           console.log('=== SAVE PROJECT DEBUG ===');
           console.log('Saving project:', state.currentProject.title);
           console.log('Current chapter:', state.currentChapter);
-          console.log('Current chapter ID:', state.currentChapter?.id);
-          console.log('Current chapter ID type:', typeof state.currentChapter?.id);
           
           set({ loading: true, error: null });
           
@@ -596,9 +519,8 @@ export const useEbookStore = create<EbookStore>()(
           set({ loading: false });
         } catch (error: any) {
           console.error('Save project error:', error);
-          console.error('Error response:', error.response?.data);
           set({ 
-            error: error.response?.data?.message || 'Failed to save project', 
+            error: error.message || 'Failed to save project', 
             loading: false 
           });
         }
@@ -611,7 +533,6 @@ export const useEbookStore = create<EbookStore>()(
         try {
           set({ loading: true, error: null });
           
-          // Find the project to get its _id for the backend call
           const project = state.currentProject;
           const backendProjectId = project._id || project.id;
           
@@ -628,64 +549,54 @@ export const useEbookStore = create<EbookStore>()(
           
           console.log('Export created:', response.data);
           
-          // Handle the export response
           const exportData = response.data;
           
           if (exportData.export) {
             const exportInfo = exportData.export;
             
             if (exportInfo.status === 'completed' && exportInfo.downloadUrl) {
-              // Export is ready for download
-              console.log('Export completed, downloading...', exportInfo);
+              // Export is ready for download - simulate download
+              console.log('Export completed, simulating download...', exportInfo);
               
-              // Use a more reliable download method - create a temporary link with authentication
-              const downloadUrl = `http://localhost:5000${exportInfo.downloadUrl}?auth=dev-token`;
+              // Create and download HTML content
+              const htmlContent = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>${project.title}</title>
+    <style>
+        body { font-family: Georgia, serif; line-height: 1.6; margin: 2rem; }
+        h1 { color: #333; border-bottom: 2px solid #333; }
+        h2 { color: #666; }
+        .chapter { margin-bottom: 3rem; page-break-after: always; }
+    </style>
+</head>
+<body>
+    <h1>${project.title}</h1>
+    <p><em>by ${project.author}</em></p>
+    ${state.chapters.map(chapter => `
+    <div class="chapter">
+        <h2>${chapter.title}</h2>
+        <div>${chapter.content.replace(/\n/g, '<br>')}</div>
+    </div>
+    `).join('')}
+</body>
+</html>`;
+
+              const blob = new Blob([htmlContent], { type: 'text/html' });
+              const url = window.URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = `${project.title}_${format}.html`;
+              document.body.appendChild(link);
+              link.click();
+              document.body.removeChild(link);
+              window.URL.revokeObjectURL(url);
               
-              // Method 1: Try direct browser download (most reliable)
-              try {
-                const link = document.createElement('a');
-                link.href = downloadUrl;
-                link.download = `${project.title}_${format}.html`;
-                link.target = '_blank';
-                link.style.display = 'none';
-                document.body.appendChild(link);
-                link.click();
-                document.body.removeChild(link);
-                
-                console.log('Direct download initiated successfully');
-              } catch (directError) {
-                console.log('Direct download failed, trying fetch method...', directError);
-                
-                // Method 2: Fallback to fetch if direct download fails
-                const downloadResponse = await fetch(downloadUrl, {
-                  method: 'GET',
-                  headers: {
-                    'Authorization': `Bearer dev-token`,
-                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-                  },
-                  credentials: 'include'
-                });
-                
-                if (downloadResponse.ok) {
-                  const blob = await downloadResponse.blob();
-                  const url = window.URL.createObjectURL(blob);
-                  const link = document.createElement('a');
-                  link.href = url;
-                  link.download = `${project.title}_${format}.html`;
-                  document.body.appendChild(link);
-                  link.click();
-                  document.body.removeChild(link);
-                  window.URL.revokeObjectURL(url);
-                  
-                  console.log('Fetch download completed successfully');
-                } else {
-                  const errorText = await downloadResponse.text();
-                  console.error('Download response error:', errorText);
-                  throw new Error(`Failed to download export file: ${downloadResponse.status} ${downloadResponse.statusText}`);
-                }
-              }
+              console.log('Static export download completed successfully');
             } else if (exportInfo.status === 'processing') {
-              // Would need to poll for completion in a real implementation
               throw new Error('Export is still processing. Please try again later.');
             } else {
               throw new Error(`Export failed or is in an unknown state: ${exportInfo.status}`);
@@ -698,10 +609,10 @@ export const useEbookStore = create<EbookStore>()(
         } catch (error: any) {
           console.error('Export project error:', error);
           set({ 
-            error: error.response?.data?.message || error.message || 'Failed to export project', 
+            error: error.message || 'Failed to export project', 
             loading: false 
           });
-          throw error; // Re-throw to be handled by the component
+          throw error;
         }
       },
 
@@ -711,20 +622,18 @@ export const useEbookStore = create<EbookStore>()(
 
       loadProjects: async () => {
         try {
-          console.log('Loading projects from API...');
+          console.log('Loading projects from static API...');
           set({ loading: true, error: null });
           
           const response = await projectsAPI.getAll();
           console.log('API response for projects:', response);
           console.log('Response data:', response.data);
           
-          // Handle the correct API response structure
           const apiData = response.data;
           const apiProjects = apiData.projects || [];
           
           console.log('Projects from API:', apiProjects);
           console.log('Projects count:', apiProjects.length);
-          console.log('Projects array check:', Array.isArray(apiProjects));
           
           // Transform API projects to frontend format
           const transformedProjects = apiProjects.map(transformApiProject);
@@ -736,12 +645,9 @@ export const useEbookStore = create<EbookStore>()(
           });
         } catch (error: any) {
           console.error('Load projects error:', error);
-          console.log('API error details:', error.response?.data);
-          
-          // Fallback to empty array and show error
           set({ 
             projects: [],
-            error: error.response?.data?.message || error.message || 'Failed to load projects',
+            error: error.message || 'Failed to load projects',
             loading: false 
           });
         }
@@ -759,7 +665,6 @@ export const useEbookStore = create<EbookStore>()(
           
           set({ loading: true, error: null });
           
-          // Get the backend project ID
           const backendProjectId = state.currentProject._id || state.currentProject.id;
           console.log('Backend project ID:', backendProjectId);
           
@@ -775,7 +680,7 @@ export const useEbookStore = create<EbookStore>()(
         } catch (error: any) {
           console.error('Invite collaborator error:', error);
           set({ 
-            error: error.response?.data?.message || error.message || 'Failed to invite collaborator', 
+            error: error.message || 'Failed to invite collaborator', 
             loading: false 
           });
           throw error;
@@ -789,13 +694,10 @@ export const useEbookStore = create<EbookStore>()(
         try {
           console.log('=== UPDATE COLLABORATOR ROLE DEBUG ===');
           console.log('Updating collaborator role for user:', userId, 'to role:', role);
-          console.log('Current project:', state.currentProject.title);
           
           set({ loading: true, error: null });
           
-          // Get the backend project ID
           const backendProjectId = state.currentProject._id || state.currentProject.id;
-          console.log('Backend project ID:', backendProjectId);
           
           // Update collaborator role via API
           const response = await projectsAPI.updateCollaborator(backendProjectId, userId, role);
@@ -809,7 +711,7 @@ export const useEbookStore = create<EbookStore>()(
         } catch (error: any) {
           console.error('Update collaborator role error:', error);
           set({ 
-            error: error.response?.data?.message || error.message || 'Failed to update collaborator role', 
+            error: error.message || 'Failed to update collaborator role', 
             loading: false 
           });
           throw error;
@@ -823,13 +725,10 @@ export const useEbookStore = create<EbookStore>()(
         try {
           console.log('=== REMOVE COLLABORATOR DEBUG ===');
           console.log('Removing collaborator:', userId);
-          console.log('Current project:', state.currentProject.title);
           
           set({ loading: true, error: null });
           
-          // Get the backend project ID
           const backendProjectId = state.currentProject._id || state.currentProject.id;
-          console.log('Backend project ID:', backendProjectId);
           
           // Remove collaborator via API
           const response = await projectsAPI.removeCollaborator(backendProjectId, userId);
@@ -843,7 +742,7 @@ export const useEbookStore = create<EbookStore>()(
         } catch (error: any) {
           console.error('Remove collaborator error:', error);
           set({ 
-            error: error.response?.data?.message || error.message || 'Failed to remove collaborator', 
+            error: error.message || 'Failed to remove collaborator', 
             loading: false 
           });
           throw error;
@@ -875,12 +774,11 @@ export const useEbookStore = create<EbookStore>()(
           const response = await usersAPI.search(query, 10);
           console.log('Search users response:', response.data);
           
-          // The API returns { users: [...] }
           const users = response.data.users || [];
           
           // Transform to simple format
           const transformedUsers = users.map((user: any) => ({
-            id: user._id,
+            id: user._id || user.id,
             name: user.name,
             email: user.email
           }));
