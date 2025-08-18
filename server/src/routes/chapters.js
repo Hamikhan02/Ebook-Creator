@@ -4,6 +4,7 @@ const Project = require('../models/Project');
 const { authMiddleware, projectOwnershipMiddleware } = require('../middleware/auth');
 
 const router = express.Router();
+const Activity = require('../models/Activity');
 
 // Get chapters for a project
 router.get('/project/:projectId', authMiddleware, projectOwnershipMiddleware, async (req, res) => {
@@ -122,6 +123,7 @@ router.post('/', authMiddleware, async (req, res) => {
       chapterCount: await Chapter.countDocuments({ projectId }),
       lastEditedBy: req.user._id
     });
+    await Activity.create({ projectId, type: 'chapter_create', actor: req.user._id, message: `Created chapter "${title}"`, payload: { chapterId: chapter._id } });
     
     res.status(201).json({
       message: 'Chapter created successfully',
@@ -199,6 +201,7 @@ router.put('/:chapterId', authMiddleware, async (req, res) => {
       wordCount: chapters.reduce((sum, ch) => sum + ch.wordCount, 0),
       lastEditedBy: req.user._id
     });
+    await Activity.create({ projectId: chapter.projectId, type: 'chapter_update', actor: req.user._id, message: `Updated chapter "${chapter.title}"`, payload: { chapterId: chapter._id } });
     
     res.json({
       message: 'Chapter updated successfully',
@@ -252,6 +255,7 @@ router.delete('/:chapterId', authMiddleware, async (req, res) => {
       chapterCount: await Chapter.countDocuments({ projectId: chapter.projectId }),
       lastEditedBy: req.user._id
     });
+    await Activity.create({ projectId: chapter.projectId, type: 'chapter_delete', actor: req.user._id, message: `Deleted chapter "${chapter.title}"`, payload: { chapterId: chapter._id } });
     
     res.json({
       message: 'Chapter deleted successfully'
@@ -347,6 +351,7 @@ router.post('/:chapterId/comments', authMiddleware, async (req, res) => {
       message: 'Comment added successfully',
       comments: updatedChapter.comments
     });
+    await Activity.create({ projectId: chapter.projectId, type: 'comment_add', actor: req.user._id, message: `Added comment on "${chapter.title}"`, payload: { chapterId: chapter._id } });
   } catch (error) {
     res.status(500).json({
       error: 'Failed to add comment',

@@ -15,7 +15,8 @@ import {
   Check,
   X,
   Trash2,
-  Sparkles
+  Sparkles,
+  Layers
 } from 'lucide-react';
 import { useEbookStore } from '../store/ebookStore';
 import { useAuthStore } from '../store/authStore';
@@ -40,6 +41,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenAuth,
 }) => {
   const { projects, currentProject, createProject, setCurrentProject, updateProjectTitle, deleteProject, loading, error, clearError, generateCover } = useEbookStore();
+  const [showVersions, setShowVersions] = useState(false);
   const { user } = useAuthStore();
 
   // State for inline editing
@@ -172,6 +174,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
         const prompt = window.prompt('Describe the cover you want (e.g., "A sci-fi galaxy with neon typography")');
         if (!prompt) return;
         await generateCover(prompt);
+      },
+      disabled: !currentProject
+    },
+    {
+      icon: Layers,
+      label: 'Versions',
+      action: () => {
+        // Emit event for App to open modal via a global custom event
+        window.dispatchEvent(new CustomEvent('open-versions'));
       },
       disabled: !currentProject
     },

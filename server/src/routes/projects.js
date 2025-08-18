@@ -4,6 +4,8 @@ const Chapter = require('../models/Chapter');
 const { authMiddleware, projectOwnershipMiddleware } = require('../middleware/auth');
 
 const router = express.Router();
+const Activity = require('../models/Activity');
+const Notification = require('../models/Notification');
 
 // Get all projects for authenticated user
 router.get('/', authMiddleware, async (req, res) => {
@@ -161,6 +163,15 @@ router.put('/:projectId', authMiddleware, projectOwnershipMiddleware, async (req
       { new: true, runValidators: true }
     ).populate('author', 'name email')
      .populate('collaborators.user', 'name email');
+
+    // Log activity
+    await Activity.create({
+      projectId: req.params.projectId,
+      type: 'project_update',
+      actor: req.user._id,
+      message: 'Project updated',
+      payload: updateData
+    });
     
     res.json({
       message: 'Project updated successfully',
@@ -245,6 +256,15 @@ router.post('/:projectId/collaborators', authMiddleware, projectOwnershipMiddlew
     
     // Add collaborator
     await req.project.addCollaborator(user._id, role);
+    await Activity.create({ projectId: req.params.projectId, type: 'collaborator_add', actor: req.user._id, message: `Added collaborator ${user.email} as ${role}`, payload: { userId: user._id, role } });
+    // Create in-app notification for invitee
+    await Notification.create({
+      userId: user._id,
+      type: 'invite',
+      projectId: req.params.projectId,
+      message: `You were invited to collaborate on "${req.project.title}" as ${role}`,
+      meta: { role, inviter: { id: req.user._id, name: req.user.name } }
+    });
     
     res.json({
       message: 'Collaborator added successfully',
@@ -294,6 +314,7 @@ router.put('/:projectId/collaborators/:userId', authMiddleware, projectOwnership
     };
     
     await req.project.save();
+    await Activity.create({ projectId: req.params.projectId, type: 'collaborator_update', actor: req.user._id, message: `Updated collaborator ${req.params.userId} role to ${role}`, payload: { userId: req.params.userId, role } });
     
     res.json({
       message: 'Collaborator role updated successfully',
@@ -322,6 +343,7 @@ router.delete('/:projectId/collaborators/:userId', authMiddleware, projectOwners
     );
     
     await req.project.save();
+    await Activity.create({ projectId: req.params.projectId, type: 'collaborator_remove', actor: req.user._id, message: `Removed collaborator ${req.params.userId}`, payload: { userId: req.params.userId } });
     
     res.json({
       message: 'Collaborator removed successfully'
@@ -357,6 +379,36 @@ router.get('/:projectId/stats', authMiddleware, projectOwnershipMiddleware, asyn
   } catch (error) {
     res.status(500).json({
       error: 'Failed to fetch project statistics',
+      message: error.message
+    });
+  }
+});
+
+// Get project activity
+router.get('/:projectId/activity', authMiddleware, projectOwnershipMiddleware, async (req, res) => {
+  try {
+    const { page = 1, limit = 20 } = req.query;
+    const Activity = require('../models/Activity');
+    const activities = await Activity.find({ projectId: req.params.projectId })
+      .populate('actor', 'name email')
+      .sort({ createdAt: -1 })
+      .limit(parseInt(limit) * 1)
+      .skip((parseInt(page) - 1) * parseInt(limit));
+
+    const total = await Activity.countDocuments({ projectId: req.params.projectId });
+
+    res.json({
+      activities,
+      pagination: {
+        page: parseInt(page),
+        limit: parseInt(limit),
+        total,
+        pages: Math.ceil(total / parseInt(limit))
+      }
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to fetch activity',
       message: error.message
     });
   }

@@ -83,6 +83,7 @@ export const projectsAPI = {
   delete: (id: string) => api.delete(`/projects/${id}`),
   
   getStats: (id: string) => api.get(`/projects/${id}/stats`),
+  getActivity: (id: string, page?: number, limit?: number) => api.get(`/projects/${id}/activity`, { params: { page, limit } }),
   
   addCollaborator: (id: string, email: string, role: string) =>
     api.post(`/projects/${id}/collaborators`, { email, role }),
@@ -115,6 +116,8 @@ export const chaptersAPI = {
   
   resolveComment: (id: string, commentId: string) =>
     api.put(`/chapters/${id}/comments/${commentId}/resolve`),
+  restoreRevision: (chapterId: string, revisionId: string) =>
+    api.put(`/chapters/${chapterId}/revisions/${revisionId}/restore`),
 };
 
 // Media API
@@ -179,6 +182,23 @@ export const exportsAPI = {
   getFormats: () => api.get('/exports/formats'),
 };
 
+// Versions API
+export const versionsAPI = {
+  list: (projectId: string) => api.get(`/project/${projectId}/versions`),
+  create: (projectId: string, versionTag: string, title?: string, changelog?: string) =>
+    api.post(`/project/${projectId}/versions`, { versionTag, title, changelog }),
+  publish: (projectId: string, versionTag: string, published: boolean) =>
+    api.put(`/project/${projectId}/versions/${versionTag}/publish`, { published }),
+};
+
+// Notifications API (in-app)
+export const notificationsAPI = {
+  list: (page?: number, limit?: number, unread?: boolean) =>
+    api.get('/notifications', { params: { page, limit, unread } }),
+  markRead: (id: string) => api.put(`/notifications/${id}/read`),
+  acceptInvite: (id: string) => api.post(`/notifications/${id}/accept`),
+  declineInvite: (id: string) => api.post(`/notifications/${id}/decline`),
+};
 // AI API
 export const aiAPI = {
   summarize: (text: string) => api.post('/ai/summarize', { text }),

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Users, UserPlus, Crown, Eye, Edit3, MessageSquare, Search, Trash2, AlertCircle, Clock, FileText, Plus } from 'lucide-react';
 import { useEbookStore } from '../store/ebookStore';
+import { projectsAPI } from '../services/api';
 import { Collaborator } from '../types/ebook';
 
 interface CollaborationPanelProps {
@@ -62,9 +63,26 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
   const [isSearching, setIsSearching] = useState(false);
   const [showSearchResults, setShowSearchResults] = useState(false);
   const [activeTab, setActiveTab] = useState<'collaborators' | 'activity'>('collaborators');
+  const [activities, setActivities] = useState<any[]>([]);
+  const [loadingActivity, setLoadingActivity] = useState(false);
 
   // Get collaborators from current project
   const collaborators: Collaborator[] = currentProject?.collaborators || [];
+  useEffect(() => {
+    const loadActivity = async () => {
+      if (!currentProject || activeTab !== 'activity') return;
+      try {
+        setLoadingActivity(true);
+        const res = await projectsAPI.getActivity(currentProject._id || currentProject.id, 1, 50);
+        setActivities(res.data?.activities || []);
+      } catch (e) {
+        console.error('Load activity failed', e);
+      } finally {
+        setLoadingActivity(false);
+      }
+    };
+    loadActivity();
+  }, [activeTab, currentProject]);
 
   useEffect(() => {
     if (error) {
@@ -390,40 +408,37 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
             /* Activity Feed */
             <div className="flex-1 p-6 overflow-y-auto">
               <h3 className="text-lg font-semibold text-gray-800 mb-4">Recent Activity</h3>
-              
-              {mockActivityData.length === 0 ? (
+              {loadingActivity ? (
+                <div className="text-center py-8 text-gray-500">Loading...</div>
+              ) : activities.length === 0 ? (
                 <div className="text-center py-8">
                   <Clock className="mx-auto text-gray-400 mb-4" size={48} />
                   <p className="text-gray-600">No recent activity to show.</p>
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {mockActivityData.map((activity) => (
-                    <div key={activity.id} className="flex items-start space-x-3 p-4 bg-gray-50 rounded-lg">
+                  {activities.map((activity) => (
+                    <div key={activity._id} className="flex items-start space-x-3 p-4 bg-gray-50 rounded-lg">
                       <div className="flex-shrink-0">
                         <div className="w-8 h-8 bg-blue-600 rounded-full flex items-center justify-center">
                           <span className="text-white text-sm font-medium">
-                            {activity.user.avatar}
+                            {activity.actor?.name?.slice(0,1) || 'A'}
                           </span>
                         </div>
                       </div>
-                      
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center space-x-2">
                           {getActivityIcon(activity.type)}
                           <p className="text-sm text-gray-900">
-                            <span className="font-medium">{activity.user.name}</span>
-                            <span className="ml-1">{activity.action}</span>
-                            {activity.target && (
-                              <span className="ml-1 font-medium text-blue-600">{activity.target}</span>
-                            )}
+                            <span className="font-medium">{activity.actor?.name || 'User'}</span>
+                            <span className="ml-1">{activity.message}</span>
                           </p>
                         </div>
-                        <p className="text-xs text-gray-500 mt-1">{activity.timestamp}</p>
+                        <p className="text-xs text-gray-500 mt-1">{new Date(activity.createdAt).toLocaleString?.()}</p>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              </div>
-            ))}
-          </div>
               )}
             </div>
           )}

@@ -1,4 +1,5 @@
 const express = require('express');
+const path = require('path');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -12,6 +13,8 @@ const projectRoutes = require('./routes/projects');
 const chapterRoutes = require('./routes/chapters');
 const mediaRoutes = require('./routes/media');
 const exportRoutes = require('./routes/exports');
+const versionRoutes = require('./routes/versions');
+const notificationRoutes = require('./routes/notifications');
 const aiRoutes = require('./routes/ai');
 
 const app = express();
@@ -45,6 +48,10 @@ app.use('/api/projects', projectRoutes);
 app.use('/api/chapters', chapterRoutes);
 app.use('/api/media', mediaRoutes);
 app.use('/api/exports', exportRoutes);
+app.use('/api', versionRoutes);
+app.use('/api/notifications', notificationRoutes);
+// Serve uploaded media files
+app.use('/uploads', express.static(path.join(__dirname, '../../uploads')));
 app.use('/api/ai', aiRoutes);
 
 // Health check endpoint

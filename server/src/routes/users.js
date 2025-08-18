@@ -4,6 +4,7 @@ const Project = require('../models/Project');
 const { authMiddleware, adminMiddleware } = require('../middleware/auth');
 
 const router = express.Router();
+const Notification = require('../models/Notification');
 
 // Get all users (admin only)
 router.get('/', authMiddleware, adminMiddleware, async (req, res) => {

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Eye, FileText, Save, Clock, Sparkles } from 'lucide-react';
+import { Eye, FileText, Save, Clock, Sparkles, History, RotateCcw } from 'lucide-react';
 import { useEbookStore } from '../store/ebookStore';
 import Button from './Button';
 import ReactQuill from 'react-quill';
@@ -43,6 +43,9 @@ export const Editor: React.FC = () => {
   const [aiEdits, setAiEdits] = useState<string | null>(null);
   const [ttsSpeaking, setTtsSpeaking] = useState(false);
   const [ttsLang, setTtsLang] = useState('en-US');
+  const [showHistory, setShowHistory] = useState(false);
+  const [revisions, setRevisions] = useState<any[]>([]);
+  const [restoring, setRestoring] = useState<string | null>(null);
 
   // Update content when chapter changes
   useEffect(() => {
@@ -111,6 +114,36 @@ export const Editor: React.FC = () => {
   };
 
   const saveStatus = getSaveStatus();
+  const openHistory = async () => {
+    if (!currentChapter) return;
+    try {
+      setShowHistory(true);
+      // Fetch full chapter including revisions
+      const res = await fetch(`http://localhost:5000/api/chapters/${currentChapter.id}`, {
+        headers: { 'Authorization': 'Bearer dev-token' }
+      });
+      const data = await res.json();
+      setRevisions(data?.chapter?.revisions || []);
+    } catch (e) {
+      console.error('Load history failed', e);
+    }
+  };
+
+  const restoreRevision = async (revisionId: string) => {
+    if (!currentChapter) return;
+    try {
+      setRestoring(revisionId);
+      await fetch(`http://localhost:5000/api/chapters/${currentChapter.id}/revisions/${revisionId}/restore`, {
+        method: 'PUT',
+        headers: { 'Authorization': 'Bearer dev-token' }
+      });
+      setRestoring(null);
+      setShowHistory(false);
+    } catch (e) {
+      console.error('Restore failed', e);
+      setRestoring(null);
+    }
+  };
 
   const summarizeChapter = async () => {
     if (!currentChapter) return;
@@ -212,6 +245,16 @@ export const Editor: React.FC = () => {
           <Button
             variant="secondary"
             size="sm"
+            onClick={openHistory}
+            disabled={!currentChapter}
+            className="min-w-[90px]"
+          >
+            <History size={14} />
+            History
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={summarizeChapter}
             disabled={aiBusy || !content}
             className="min-w-[110px]"
@@ -296,6 +339,39 @@ export const Editor: React.FC = () => {
           </div>
         )}
       </div>
+      {showHistory && (
+        <div className="absolute inset-0 bg-black/40 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg shadow-lg w-full max-w-lg max-h-[70vh] overflow-hidden">
+            <div className="px-4 py-3 border-b flex items-center justify-between">
+              <div className="flex items-center gap-2 text-gray-800 font-medium"><History size={16} /> Revision History</div>
+              <button onClick={() => setShowHistory(false)} className="text-sm text-gray-500 hover:text-gray-700">Close</button>
+            </div>
+            <div className="p-4 overflow-y-auto" style={{ maxHeight: '60vh' }}>
+              {revisions.length === 0 ? (
+                <div className="text-sm text-gray-500">No revisions yet.</div>
+              ) : (
+                <div className="space-y-3">
+                  {revisions.slice().reverse().map((rev: any) => (
+                    <div key={rev.id} className="p-3 border rounded-md">
+                      <div className="flex items-center justify-between">
+                        <div className="text-sm text-gray-700">{new Date(rev.createdAt || rev._id?.toString()?.substring(0,8)).toLocaleString?.() || ''}</div>
+                        <button
+                          disabled={restoring === rev.id}
+                          onClick={() => restoreRevision(rev.id)}
+                          className="text-blue-600 hover:text-blue-700 text-sm inline-flex items-center gap-1 disabled:opacity-50"
+                        >
+                          <RotateCcw size={14} /> {restoring === rev.id ? 'Restoring...' : 'Restore'}
+                        </button>
+                      </div>
+                      <div className="text-xs text-gray-500 mt-1">changes: +{rev.changes?.added || 0} / -{rev.changes?.removed || 0}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Status Bar */}
       <div className="px-4 py-2 border-t border-gray-200 bg-gray-50">

@@ -21,6 +21,8 @@
     "express-rate-limit": "^6.10.0",
     "compression": "^1.7.4",
     "node-fetch": "^2.6.9",
+   
+    "jszip": "^3.10.1",
     "write-good": "^1.0.8"
   },
   "devDependencies": {

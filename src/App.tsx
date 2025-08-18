@@ -6,6 +6,7 @@ import { ChapterNavigation } from './components/ChapterNavigation';
 import { MediaLibrary } from './components/MediaLibrary';
 import { CollaborationPanel } from './components/CollaborationPanel';
 import { ExportModal } from './components/ExportModal';
+import { VersionsModal } from './components/VersionsModal';
 import { AuthModal } from './components/AuthModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useEbookStore } from './store/ebookStore';
@@ -17,6 +18,7 @@ function App() {
   const [isCollaborationOpen, setIsCollaborationOpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [isVersionsOpen, setIsVersionsOpen] = useState(false);
   
   const { currentChapter, chapters, loadProjects } = useEbookStore();
   const { user, initializeAuth, isAuthenticated } = useAuthStore();
@@ -31,6 +33,9 @@ function App() {
       }
     };
     initialize();
+    const open = () => setIsVersionsOpen(true);
+    window.addEventListener('open-versions', open as any);
+    return () => window.removeEventListener('open-versions', open as any);
   }, [initializeAuth]);
 
   // Load projects when authenticated
@@ -129,6 +134,11 @@ function App() {
       {isExportModalOpen && (
           <ErrorBoundary>
         <ExportModal onClose={() => setIsExportModalOpen(false)} />
+          </ErrorBoundary>
+      )}
+      {isVersionsOpen && (
+          <ErrorBoundary>
+        <VersionsModal onClose={() => setIsVersionsOpen(false)} />
           </ErrorBoundary>
       )}
       

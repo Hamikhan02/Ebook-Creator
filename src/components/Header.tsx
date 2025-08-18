@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Menu, Save, Users, Download, User, BookOpen, Settings, Bell, Sparkles } from 'lucide-react';
+import { Menu, Save, Users, Download, User, BookOpen, Settings, Bell, Sparkles, Check, X as XIcon } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
 import { useEbookStore } from '../store/ebookStore';
 import Button from './Button';
+ 
+import { notificationsAPI } from '../services/api';
 
 interface HeaderProps {
   onToggleSidebar: () => void;
@@ -11,7 +13,17 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenAuth }) => {
   const { user, logout } = useAuthStore();
-  const { currentProject, saveProject, loading } = useEbookStore();
+  const { currentProject, saveProject, loading, loadProjects } = useEbookStore();
+  const [notifs, setNotifs] = useState<any[]>([]);
+  const [notifOpen, setNotifOpen] = useState(false);
+
+  const loadNotifs = async () => {
+    try {
+      const res = await notificationsAPI.list(1, 10, true);
+      setNotifs(res.data?.notifications || []);
+    } catch {}
+  };
+  useEffect(() => { loadNotifs(); }, []);
   const [dyslexic, setDyslexic] = useState(false);
 
   useEffect(() => {
@@ -87,10 +99,37 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenAuth }) =
         
         {user ? (
           <div className="flex items-center space-x-3">
-            <button className="p-2 hover:bg-gray-100 rounded-lg transition-all duration-200 hover:scale-105 relative group">
-              <Bell size={18} className="text-gray-600 group-hover:text-blue-600" />
-              <div className="absolute top-1 right-1 w-2 h-2 bg-gradient-to-r from-red-500 to-pink-500 rounded-full animate-pulse shadow-lg"></div>
-            </button>
+            <div className="relative">
+              <button onClick={() => setNotifOpen(v => !v)} className="p-2 hover:bg-gray-100 rounded-lg transition-all duration-200 hover:scale-105 relative group">
+                <Bell size={18} className="text-gray-600 group-hover:text-blue-600" />
+                {notifs.length > 0 && <div className="absolute top-1 right-1 w-2 h-2 bg-gradient-to-r from-red-500 to-pink-500 rounded-full animate-pulse shadow-lg"></div>}
+              </button>
+              {notifOpen && (
+                <div className="absolute right-0 mt-2 w-80 modal-content py-2">
+                  <div className="px-3 py-2 text-sm font-semibold text-gray-700">Notifications</div>
+                  {notifs.length === 0 ? (
+                    <div className="px-3 py-4 text-sm text-gray-500">No new notifications</div>
+                  ) : (
+                    notifs.map(n => (
+                      <div key={n._id} className="px-3 py-2 text-sm border-t flex items-start justify-between">
+                        <div className="pr-2">
+                          <div className="text-gray-800">{n.message}</div>
+                          <div className="text-xs text-gray-500">{new Date(n.createdAt).toLocaleString?.()}</div>
+                        </div>
+                        {n.type === 'invite' ? (
+                          <div className="flex gap-2">
+                            <button onClick={async () => { await notificationsAPI.acceptInvite(n._id); await notificationsAPI.markRead(n._id); await loadProjects(); loadNotifs(); }} className="text-green-600 hover:text-green-700" title="Accept"><Check size={16} /></button>
+                            <button onClick={async () => { await notificationsAPI.declineInvite(n._id); await notificationsAPI.markRead(n._id); loadNotifs(); }} className="text-red-600 hover:text-red-700" title="Decline"><XIcon size={16} /></button>
+                          </div>
+                        ) : (
+                          <button onClick={async () => { await notificationsAPI.markRead(n._id); loadNotifs(); }} className="text-blue-600 hover:text-blue-700" title="Mark read">Mark</button>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
             
             <div className="relative group">
               <button className="flex items-center space-x-3 p-2 hover:bg-gray-100 rounded-lg transition-all duration-200 hover:scale-105">

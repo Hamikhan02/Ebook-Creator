@@ -242,17 +242,17 @@ router.post('/project/:projectId', authMiddleware, projectOwnershipMiddleware, a
     
     // Generate the export content
     const exportContent = generateExportContent(format, exportData);
-    
-    // Create export with actual content
+
+    // Persist HTML content and also generate binary outputs as needed
     const exportId = Date.now().toString();
     const exportResponse = {
       id: exportId,
       format,
-      status: 'completed', // For now, completing immediately
+      status: 'completed',
       content: exportContent,
       downloadUrl: `/api/exports/${exportId}/download`,
       createdAt: new Date(),
-      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       project: {
         title: exportData.project.title,
         author: exportData.project.author
@@ -356,7 +356,7 @@ router.get('/:exportId/download', authMiddleware, async (req, res) => {
     // Set appropriate headers based on format
     const format = exportData.format;
     const cleanTitle = exportData.project.title.replace(/[^a-zA-Z0-9\s\-_]/g, '').replace(/\s+/g, '_');
-    const fileExtension = format === 'epub' ? 'html' : 'html'; // Both formats export as HTML for now
+    const fileExtension = format === 'epub' ? 'epub' : format === 'pdf' ? 'pdf' : 'html';
     const filename = `${cleanTitle}_${format}.${fileExtension}`;
     
     // Set CORS headers
@@ -364,7 +364,6 @@ router.get('/:exportId/download', authMiddleware, async (req, res) => {
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
     
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.setHeader('Pragma', 'no-cache');
@@ -372,8 +371,57 @@ router.get('/:exportId/download', authMiddleware, async (req, res) => {
     
     console.log(`Serving export ${exportId} for download: ${filename}`);
     console.log(`Content length: ${exportData.content.length} characters`);
-    
-    res.send(exportData.content);
+
+    try {
+      if (format === 'pdf') {
+        const puppeteer = require('puppeteer');
+        const browser = await puppeteer.launch({ headless: 'new' });
+        const page = await browser.newPage();
+        await page.setContent(exportData.content, { waitUntil: 'networkidle0' });
+        const pdfBuffer = await page.pdf({ format: 'A4', printBackground: true });
+        await browser.close();
+        res.setHeader('Content-Type', 'application/pdf');
+        return res.send(pdfBuffer);
+      }
+      if (format === 'epub') {
+        const JSZip = require('jszip');
+        const zip = new JSZip();
+        // Minimal EPUB structure
+        zip.file('mimetype', 'application/epub+zip');
+        zip.folder('META-INF').file('container.xml', `<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>`);
+        const oebps = zip.folder('OEBPS');
+        oebps.file('index.xhtml', exportData.content);
+        oebps.file('content.opf', `<?xml version="1.0" encoding="UTF-8"?>
+<package version="2.0" unique-identifier="BookId" xmlns="http://www.idpf.org/2007/opf">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
+    <dc:title>${exportData.project.title}</dc:title>
+    <dc:language>en</dc:language>
+    <dc:creator>${exportData.project.author}</dc:creator>
+    <dc:identifier id="BookId">urn:uuid:${exportId}</dc:identifier>
+  </metadata>
+  <manifest>
+    <item id="index" href="index.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine toc="ncx">
+    <itemref idref="index"/>
+  </spine>
+</package>`);
+        const buffer = await zip.generateAsync({ type: 'nodebuffer' });
+        res.setHeader('Content-Type', 'application/epub+zip');
+        return res.send(buffer);
+      }
+    } catch (err) {
+      console.error('Binary export failed, falling back to HTML:', err);
+    }
+
+    // Fallback to HTML
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    return res.send(exportData.content);
   } catch (error) {
     console.error('Download export error:', error);
     console.error('Error stack:', error.stack);
