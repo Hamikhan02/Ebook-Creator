@@ -173,7 +173,8 @@ router.post('/upload/:projectId', authMiddleware, projectOwnershipMiddleware, up
       type: typeMap[req.file.mimetype],
       url: `/uploads/${req.file.filename}`,
       description: req.body.description || '',
-      tags: req.body.tags ? req.body.tags.split(',').map(tag => tag.trim()) : []
+      tags: req.body.tags ? req.body.tags.split(',').map(tag => tag.trim()) : [],
+      altText: req.body.altText || ''
     });
     
     await media.save();
@@ -202,7 +203,7 @@ router.post('/upload/:projectId', authMiddleware, projectOwnershipMiddleware, up
 // Update media metadata
 router.put('/:mediaId', authMiddleware, async (req, res) => {
   try {
-    const { description, tags } = req.body;
+    const { description, tags, altText } = req.body;
     
     const media = await Media.findById(req.params.mediaId);
     if (!media) {
@@ -230,6 +231,7 @@ router.put('/:mediaId', authMiddleware, async (req, res) => {
     const updateData = {};
     if (description !== undefined) updateData.description = description;
     if (tags) updateData.tags = tags.split(',').map(tag => tag.trim());
+    if (altText !== undefined) updateData.altText = altText;
     
     const updatedMedia = await Media.findByIdAndUpdate(
       req.params.mediaId,

@@ -46,6 +46,18 @@
   --radius-2xl: 2rem;
 }
 
+/* Special reading mode for dyslexic users */
+.dyslexic-mode {
+  letter-spacing: 0.04em;
+  word-spacing: 0.1em;
+  line-height: 1.8 !important;
+}
+
+.dyslexic-mode * {
+  letter-spacing: inherit;
+  word-spacing: inherit;
+}
+
 /* Base Styles */
 * {
   margin: 0;

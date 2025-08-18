@@ -14,7 +14,7 @@ export interface Collaborator {
   id: string;
   name: string;
   email: string;
-  role: 'owner' | 'editor' | 'viewer' | 'commenter';
+  role: 'owner' | 'editor' | 'viewer' | 'commenter' | 'reviewer';
   permissions: {
     canEdit: boolean;
     canComment: boolean;
@@ -40,6 +40,7 @@ export interface EbookProject {
   author: string;
   createdAt: string;
   updatedAt: string;
+  coverImage?: string;
   chapters: Chapter[];
   collaborators: Collaborator[];
   statistics?: {

@@ -83,6 +83,7 @@ router.post('/project/:projectId', authMiddleware, projectOwnershipMiddleware, a
             </div>
           ` : '';
 
+        const injectedCss = exportData.options.customCss ? `\n<style>\n${exportData.options.customCss}\n</style>` : '';
         return `
           <!DOCTYPE html>
           <html lang="en">
@@ -169,9 +170,15 @@ router.post('/project/:projectId', authMiddleware, projectOwnershipMiddleware, a
                 .chapter:first-child { page-break-before: avoid; }
               }
             </style>
+            ${injectedCss}
           </head>
           <body>
             <h1>${exportData.project.title}</h1>
+            ${exportData.project.coverImage ? `
+            <div style="margin: 20px 0; text-align: center;">
+              <img src="${exportData.project.coverImage}" alt="Book Cover" style="max-width: 100%; height: auto; border: 1px solid #ddd; border-radius: 6px;" />
+            </div>
+            ` : ''}
             
             <div class="meta">
               <strong>Author:</strong> ${exportData.project.author}<br>
@@ -214,6 +221,7 @@ router.post('/project/:projectId', authMiddleware, projectOwnershipMiddleware, a
         description: project.description,
         author: project.author.name,
         createdAt: project.createdAt,
+        coverImage: project.coverImage,
         metadata: project.metadata,
         settings: project.settings
       },

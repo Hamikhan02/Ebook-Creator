@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Menu, Save, Users, Download, User, BookOpen, Settings, Bell, Sparkles } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
 import { useEbookStore } from '../store/ebookStore';
@@ -12,6 +12,16 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenAuth }) => {
   const { user, logout } = useAuthStore();
   const { currentProject, saveProject, loading } = useEbookStore();
+  const [dyslexic, setDyslexic] = useState(false);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (dyslexic) {
+      root.classList.add('dyslexic-mode');
+    } else {
+      root.classList.remove('dyslexic-mode');
+    }
+  }, [dyslexic]);
 
   return (
     <header className="header px-4 py-3 flex items-center justify-between sticky top-0 z-50">
@@ -40,6 +50,10 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenAuth }) =
       </div>
 
       <div className="flex items-center space-x-3">
+        <label className="hidden md:flex items-center space-x-2 text-sm text-gray-700 mr-2">
+          <input type="checkbox" checked={dyslexic} onChange={(e) => setDyslexic(e.target.checked)} />
+          <span>Dyslexic Mode</span>
+        </label>
         <Button
           variant="primary"
           size="sm"

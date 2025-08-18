@@ -14,7 +14,8 @@ import {
   Edit3,
   Check,
   X,
-  Trash2
+  Trash2,
+  Sparkles
 } from 'lucide-react';
 import { useEbookStore } from '../store/ebookStore';
 import { useAuthStore } from '../store/authStore';
@@ -38,7 +39,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenExport,
   onOpenAuth,
 }) => {
-  const { projects, currentProject, createProject, setCurrentProject, updateProjectTitle, deleteProject, loading, error, clearError } = useEbookStore();
+  const { projects, currentProject, createProject, setCurrentProject, updateProjectTitle, deleteProject, loading, error, clearError, generateCover } = useEbookStore();
   const { user } = useAuthStore();
 
   // State for inline editing
@@ -163,6 +164,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
       action: () => {},
       disabled: false
     },
+    { 
+      icon: Sparkles, 
+      label: 'Generate Cover', 
+      action: async () => {
+        if (!currentProject) return;
+        const prompt = window.prompt('Describe the cover you want (e.g., "A sci-fi galaxy with neon typography")');
+        if (!prompt) return;
+        await generateCover(prompt);
+      },
+      disabled: !currentProject
+    },
   ];
 
   const recentProjects = Array.isArray(projects) ? projects.slice(0, 5) : [];
@@ -270,7 +282,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 >
                   <div className="flex items-start space-x-3">
                     <div className="p-2 bg-gradient-to-br from-blue-100 to-purple-100 rounded-lg">
-                      <BookOpen size={16} className="text-blue-600" />
+                      {project.coverImage ? (
+                        <img src={project.coverImage} alt="Cover" className="w-8 h-8 object-cover rounded" />
+                      ) : (
+                        <BookOpen size={16} className="text-blue-600" />
+                      )}
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between">

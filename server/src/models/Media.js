@@ -38,6 +38,10 @@ const mediaSchema = new mongoose.Schema({
     type: String,
     required: [true, 'URL is required']
   },
+  altText: {
+    type: String,
+    default: ''
+  },
   thumbnailUrl: {
     type: String
   },

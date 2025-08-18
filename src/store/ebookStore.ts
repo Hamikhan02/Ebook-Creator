@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { EbookProject, Chapter, Collaborator } from '../types/ebook';
-import { projectsAPI, chaptersAPI, exportsAPI, usersAPI } from '../services/api';
+import { projectsAPI, chaptersAPI, exportsAPI, usersAPI, aiAPI } from '../services/api';
 
 // Helper function to transform API collaborator to frontend format
 const transformApiCollaborator = (apiCollaborator: any): Collaborator => {
@@ -38,6 +38,7 @@ const transformApiProject = (apiProject: any): EbookProject => {
     author: apiProject.author?.name || apiProject.author || 'Unknown',
     createdAt: apiProject.createdAt,
     updatedAt: apiProject.updatedAt,
+    coverImage: apiProject.coverImage,
     chapters: apiProject.chapters || [],
     collaborators: Array.isArray(apiProject.collaborators) 
       ? apiProject.collaborators.map(transformApiCollaborator)
@@ -92,14 +93,16 @@ interface EbookStore {
   reorderChapters: (fromIndex: number, toIndex: number) => Promise<void>;
   
   saveProject: () => Promise<void>;
-  exportProject: (format: 'pdf' | 'epub') => Promise<void>;
+  exportProject: (format: 'pdf' | 'epub', options?: { includeImages?: boolean; includeTableOfContents?: boolean; customCss?: string }) => Promise<void>;
   clearError: () => void;
   loadProjects: () => Promise<void>;
   clearAllData: () => void;
+  // AI helpers
+  generateCover: (prompt: string) => Promise<string | null>;
   
   // Collaboration functions
-  inviteCollaborator: (email: string, role: 'editor' | 'viewer' | 'commenter') => Promise<void>;
-  updateCollaboratorRole: (userId: string, role: 'editor' | 'viewer' | 'commenter') => Promise<void>;
+  inviteCollaborator: (email: string, role: 'editor' | 'viewer' | 'commenter' | 'reviewer') => Promise<void>;
+  updateCollaboratorRole: (userId: string, role: 'editor' | 'viewer' | 'commenter' | 'reviewer') => Promise<void>;
   removeCollaborator: (userId: string) => Promise<void>;
   searchUsers: (query: string) => Promise<Array<{ id: string; name: string; email: string }>>;
 }
@@ -604,7 +607,7 @@ export const useEbookStore = create<EbookStore>()(
         }
       },
 
-      exportProject: async (format: 'pdf' | 'epub') => {
+      exportProject: async (format: 'pdf' | 'epub', options?: { includeImages?: boolean; includeTableOfContents?: boolean; customCss?: string }) => {
         const state = get();
         if (!state.currentProject) return;
 
@@ -622,8 +625,9 @@ export const useEbookStore = create<EbookStore>()(
           
           // Create export request
           const response = await exportsAPI.create(backendProjectId, format, {
-            includeImages: true,
-            includeTableOfContents: true
+            includeImages: options?.includeImages !== false,
+            includeTableOfContents: options?.includeTableOfContents !== false,
+            customCss: options?.customCss || undefined
           });
           
           console.log('Export created:', response.data);
@@ -748,7 +752,7 @@ export const useEbookStore = create<EbookStore>()(
       },
 
       // Collaboration functions
-      inviteCollaborator: async (email: string, role: 'editor' | 'viewer' | 'commenter') => {
+      inviteCollaborator: async (email: string, role: 'editor' | 'viewer' | 'commenter' | 'reviewer') => {
         const state = get();
         if (!state.currentProject) return;
 
@@ -782,7 +786,7 @@ export const useEbookStore = create<EbookStore>()(
         }
       },
 
-      updateCollaboratorRole: async (userId: string, role: 'editor' | 'viewer' | 'commenter') => {
+      updateCollaboratorRole: async (userId: string, role: 'editor' | 'viewer' | 'commenter' | 'reviewer') => {
         const state = get();
         if (!state.currentProject) return;
 
@@ -860,6 +864,32 @@ export const useEbookStore = create<EbookStore>()(
           loading: false,
           error: null
         });
+      },
+
+      generateCover: async (prompt: string) => {
+        const state = get();
+        if (!state.currentProject) return null;
+        try {
+          set({ loading: true, error: null });
+          const res = await aiAPI.cover(prompt);
+          const imageUrl = res.data?.imageUrl as string | undefined;
+          if (imageUrl) {
+            const backendProjectId = state.currentProject._id || state.currentProject.id;
+            const updateRes = await projectsAPI.update(backendProjectId, { coverImage: imageUrl });
+            const updated = transformApiProject(updateRes.data.project || updateRes.data);
+            set((s) => ({
+              projects: s.projects.map(p => p.id === state.currentProject!.id ? updated : p),
+              currentProject: updated,
+              loading: false
+            }));
+            return imageUrl;
+          }
+          set({ loading: false });
+          return null;
+        } catch (e: any) {
+          set({ error: e.response?.data?.message || 'Failed to generate cover', loading: false });
+          return null;
+        }
       },
 
       searchUsers: async (query: string) => {

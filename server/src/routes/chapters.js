@@ -379,4 +379,65 @@ router.put('/:chapterId/comments/:commentId/resolve', authMiddleware, async (req
   }
 });
 
+// Restore a chapter to a previous revision
+router.put('/:chapterId/revisions/:revisionId/restore', authMiddleware, async (req, res) => {
+  try {
+    const chapter = await Chapter.findById(req.params.chapterId);
+    if (!chapter) {
+      return res.status(404).json({
+        error: 'Chapter not found',
+        message: 'The requested chapter does not exist'
+      });
+    }
+
+    // Check project access
+    const project = await Project.findById(chapter.projectId);
+    const isOwner = project.author.toString() === req.user._id.toString();
+    const collaborator = project.collaborators.find(
+      collab => collab.user.toString() === req.user._id.toString() && collab.status === 'accepted'
+    );
+    if (!isOwner && (!collaborator || !collaborator.permissions.canEdit)) {
+      return res.status(403).json({
+        error: 'Access denied',
+        message: 'You do not have permission to restore revisions for this chapter'
+      });
+    }
+
+    const revision = chapter.revisions.find(r => r.id === req.params.revisionId);
+    if (!revision) {
+      return res.status(404).json({
+        error: 'Revision not found',
+        message: 'The specified revision does not exist'
+      });
+    }
+
+    // Create a revision of current content before restoring
+    await chapter.createRevision(req.user._id, chapter.content, { added: 0, removed: 0, modified: 1 });
+    // Restore content
+    chapter.content = revision.content;
+    await chapter.save();
+
+    const updatedChapter = await Chapter.findById(req.params.chapterId)
+      .populate('comments.user', 'name email')
+      .populate('revisions.editedBy', 'name email');
+
+    // Update project statistics
+    const chapters = await Chapter.find({ projectId: chapter.projectId });
+    await project.updateStatistics({
+      wordCount: chapters.reduce((sum, ch) => sum + ch.wordCount, 0),
+      lastEditedBy: req.user._id
+    });
+
+    res.json({
+      message: 'Chapter restored to selected revision successfully',
+      chapter: updatedChapter
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to restore revision',
+      message: error.message
+    });
+  }
+});
+
 module.exports = router; 

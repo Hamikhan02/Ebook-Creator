@@ -46,8 +46,13 @@ router.get('/', authMiddleware, async (req, res) => {
     
     const total = await Project.countDocuments(query);
     
+    const serializedProjects = projects.map(p => ({
+      ...p.toObject(),
+      coverImage: p.coverImage || null,
+    }));
+
     res.json({
-      projects,
+      projects: serializedProjects,
       pagination: {
         page: parseInt(page),
         limit: parseInt(limit),
@@ -136,7 +141,7 @@ router.post('/', authMiddleware, async (req, res) => {
 // Update project
 router.put('/:projectId', authMiddleware, projectOwnershipMiddleware, async (req, res) => {
   try {
-    const { title, description, metadata, settings, status, visibility } = req.body;
+    const { title, description, metadata, settings, status, visibility, coverImage } = req.body;
     
     const updateData = {
       ...(title && { title }),
@@ -145,6 +150,7 @@ router.put('/:projectId', authMiddleware, projectOwnershipMiddleware, async (req
       ...(settings && { settings: { ...req.project.settings, ...settings } }),
       ...(status && { status }),
       ...(visibility && { visibility }),
+      ...(coverImage && { coverImage }),
       'statistics.lastEditedBy': req.user._id,
       'statistics.lastEditedAt': new Date()
     };

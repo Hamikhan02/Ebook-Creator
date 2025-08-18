@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Eye, FileText, Save, Clock } from 'lucide-react';
+import { Eye, FileText, Save, Clock, Sparkles } from 'lucide-react';
 import { useEbookStore } from '../store/ebookStore';
 import Button from './Button';
 import ReactQuill from 'react-quill';
@@ -38,6 +38,11 @@ export const Editor: React.FC = () => {
   const [isPreviewMode, setIsPreviewMode] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [saveTimeout, setSaveTimeout] = useState<NodeJS.Timeout | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiSuggestion, setAiSuggestion] = useState<string | null>(null);
+  const [aiEdits, setAiEdits] = useState<string | null>(null);
+  const [ttsSpeaking, setTtsSpeaking] = useState(false);
+  const [ttsLang, setTtsLang] = useState('en-US');
 
   // Update content when chapter changes
   useEffect(() => {
@@ -107,6 +112,66 @@ export const Editor: React.FC = () => {
 
   const saveStatus = getSaveStatus();
 
+  const summarizeChapter = async () => {
+    if (!currentChapter) return;
+    try {
+      setAiBusy(true);
+      setAiSuggestion(null);
+      const plain = content.replace(/<[^>]*>/g, ' ').trim();
+      const response = await fetch('http://localhost:5000/api/ai/summarize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer dev-token' },
+        body: JSON.stringify({ text: plain })
+      });
+      const data = await response.json();
+      if (data?.summary) {
+        setAiSuggestion(data.summary);
+      }
+    } catch (e) {
+      console.error('AI summarize failed', e);
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const suggestEdits = async () => {
+    if (!currentChapter) return;
+    try {
+      setAiBusy(true);
+      setAiEdits(null);
+      const plain = content.replace(/<[^>]*>/g, ' ').trim();
+      const response = await fetch('http://localhost:5000/api/ai/suggest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer dev-token' },
+        body: JSON.stringify({ text: plain, goals: 'clarity, tone consistency, grammar' })
+      });
+      const data = await response.json();
+      if (Array.isArray(data?.suggestions)) {
+        setAiEdits(data.suggestions.join('\n'));
+      } else if (typeof data?.suggestions === 'string') {
+        setAiEdits(data.suggestions);
+      }
+    } catch (e) {
+      console.error('AI suggestions failed', e);
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const speakText = () => {
+    try {
+      const utterance = new SpeechSynthesisUtterance();
+      utterance.text = content.replace(/<[^>]*>/g, ' ').trim();
+      utterance.lang = ttsLang;
+      utterance.onend = () => setTtsSpeaking(false);
+      setTtsSpeaking(true);
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utterance);
+    } catch (e) {
+      console.error('TTS failed', e);
+    }
+  };
+
   return (
     <div className="flex flex-col h-full bg-white rounded-lg border border-gray-200 overflow-hidden">
       {/* Toolbar */}
@@ -144,30 +209,90 @@ export const Editor: React.FC = () => {
             <Eye size={16} />
             {isPreviewMode ? 'Edit' : 'Preview'}
           </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={summarizeChapter}
+            disabled={aiBusy || !content}
+            className="min-w-[110px]"
+          >
+            <Sparkles size={14} />
+            {aiBusy ? 'Summarizing...' : 'AI Summarize'}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={suggestEdits}
+            disabled={aiBusy || !content}
+            className="min-w-[120px]"
+          >
+            <Sparkles size={14} />
+            {aiBusy ? 'Working...' : 'AI Suggestions'}
+          </Button>
+          <select
+            value={ttsLang}
+            onChange={(e) => setTtsLang(e.target.value)}
+            className="px-2 py-1 border border-gray-300 rounded text-xs"
+            title="TTS Language"
+          >
+            <option value="en-US">English (US)</option>
+            <option value="en-GB">English (UK)</option>
+            <option value="es-ES">Spanish</option>
+            <option value="fr-FR">French</option>
+            <option value="de-DE">German</option>
+            <option value="hi-IN">Hindi</option>
+          </select>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={speakText}
+            disabled={!content}
+            className="min-w-[90px]"
+          >
+            {ttsSpeaking ? 'Speaking...' : 'Listen'}
+          </Button>
         </div>
       </div>
 
       {/* Editor Content */}
-      <div className="flex-1 overflow-hidden">
-        {isPreviewMode ? (
-          <div className="h-full overflow-y-auto p-6 prose prose-lg max-w-none">
-            <div dangerouslySetInnerHTML={{ __html: content }} />
-          </div>
-        ) : (
-          <div className="h-full">
-            <ReactQuill
-              value={content}
-              onChange={handleContentChange}
-              modules={modules}
-              formats={formats}
-              theme="snow"
-              className="h-full"
-              style={{
-                height: '100%',
-                display: 'flex',
-                flexDirection: 'column'
-              }}
-            />
+      <div className="flex-1 flex flex-col min-h-0">
+        <div className="flex-1 overflow-hidden">
+          {isPreviewMode ? (
+            <div className="h-full overflow-y-auto p-6 prose prose-lg max-w-none">
+              <div dangerouslySetInnerHTML={{ __html: content }} />
+            </div>
+          ) : (
+            <div className="h-full">
+              <ReactQuill
+                value={content}
+                onChange={handleContentChange}
+                modules={modules}
+                formats={formats}
+                theme="snow"
+                className="h-full"
+                style={{
+                  height: '100%',
+                  display: 'flex',
+                  flexDirection: 'column'
+                }}
+              />
+            </div>
+          )}
+        </div>
+        {(aiSuggestion || aiEdits) && (
+          <div className="p-4 border-t border-gray-200 bg-gray-50 text-sm overflow-y-auto max-h-48">
+            {aiSuggestion && (
+              <div className="mb-3">
+                <div className="font-medium text-gray-700 mb-1">AI Summary</div>
+                <div className="text-gray-600 whitespace-pre-wrap">{aiSuggestion}</div>
+              </div>
+            )}
+            {aiEdits && (
+              <div>
+                <div className="font-medium text-gray-700 mb-1">AI Suggestions</div>
+                <div className="text-gray-600 whitespace-pre-wrap">{aiEdits}</div>
+              </div>
+            )}
           </div>
         )}
       </div>

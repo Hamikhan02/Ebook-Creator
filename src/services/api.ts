@@ -179,4 +179,12 @@ export const exportsAPI = {
   getFormats: () => api.get('/exports/formats'),
 };
 
+// AI API
+export const aiAPI = {
+  summarize: (text: string) => api.post('/ai/summarize', { text }),
+  suggest: (text: string, goals?: string) => api.post('/ai/suggest', { text, goals }),
+  altText: (payload: { filename?: string; description?: string }) => api.post('/ai/alt-text', payload),
+  cover: (prompt: string) => api.post('/ai/cover', { prompt }),
+};
+
 export default api; 

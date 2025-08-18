@@ -56,7 +56,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
   } = useEbookStore();
 
   const [inviteEmail, setInviteEmail] = useState('');
-  const [selectedRole, setSelectedRole] = useState<'editor' | 'viewer' | 'commenter'>('editor');
+  const [selectedRole, setSelectedRole] = useState<'editor' | 'viewer' | 'commenter' | 'reviewer'>('editor');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Array<{ id: string; name: string; email: string }>>([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -109,7 +109,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
     }
   };
 
-  const handleRoleChange = async (userId: string, newRole: 'editor' | 'viewer' | 'commenter') => {
+  const handleRoleChange = async (userId: string, newRole: 'editor' | 'viewer' | 'commenter' | 'reviewer') => {
     try {
       await updateCollaboratorRole(userId, newRole);
     } catch (error) {
@@ -275,6 +275,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
                 <option value="viewer">Viewer</option>
                 <option value="editor">Editor</option>
                         <option value="commenter">Commenter</option>
+                        <option value="reviewer">Reviewer</option>
               </select>
               <button
                         onClick={() => handleInvite()}

@@ -104,7 +104,7 @@ const projectSchema = new mongoose.Schema({
     },
     role: {
       type: String,
-      enum: ['owner', 'editor', 'viewer', 'commenter'],
+      enum: ['owner', 'editor', 'viewer', 'commenter', 'reviewer'],
       required: true
     },
     permissions: {

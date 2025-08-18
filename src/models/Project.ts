@@ -37,7 +37,7 @@ export interface ProjectDocument {
   };
   collaborators: Array<{
     user: ObjectId; // Reference to User
-    role: 'owner' | 'editor' | 'viewer' | 'commenter';
+    role: 'owner' | 'editor' | 'viewer' | 'commenter' | 'reviewer';
     permissions: {
       canEdit: boolean;
       canComment: boolean;

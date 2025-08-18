@@ -12,6 +12,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
   const [format, setFormat] = useState<'pdf' | 'epub'>('pdf');
   const [includeImages, setIncludeImages] = useState(true);
   const [includeTableOfContents, setIncludeTableOfContents] = useState(true);
+  const [customCss, setCustomCss] = useState<string>('');
   const [exportStatus, setExportStatus] = useState<'idle' | 'exporting' | 'completed' | 'failed'>('idle');
   const [exportProgress, setExportProgress] = useState(0);
 
@@ -37,7 +38,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
         });
       }, 200);
 
-      await exportProject(format);
+      await exportProject(format, {
+        includeImages,
+        includeTableOfContents,
+        customCss: customCss.trim() || undefined
+      });
       
       clearInterval(progressInterval);
       setExportProgress(100);
@@ -169,10 +174,18 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
 
           {/* Advanced Settings */}
           <div>
-            <button className="flex items-center space-x-2 text-blue-600 hover:text-blue-700 transition-colors">
+            <div className="flex items-center space-x-2 text-gray-800 mb-2">
               <Settings size={16} />
-              <span>Advanced Settings</span>
-            </button>
+              <span className="font-semibold">Advanced Settings</span>
+            </div>
+            <label className="block text-sm text-gray-700 mb-1">Custom CSS (applies to export)</label>
+            <textarea
+              value={customCss}
+              onChange={(e) => setCustomCss(e.target.value)}
+              placeholder={"/* Example:\n.chapter-title { color: #1f2937; }\nbody { font-family: Georgia; } */"}
+              className="w-full h-28 p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono text-xs"
+            />
+            <p className="text-xs text-gray-500 mt-1">Users can design their own eBook export style.</p>
           </div>
         </div>
 
