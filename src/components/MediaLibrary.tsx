@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X, Upload, Search, Image, Video, File, Trash2, Sparkles } from 'lucide-react';
 import { useEbookStore } from '../store/ebookStore';
-import { mediaAPI, aiAPI } from '../services/api';
+import api, { mediaAPI, aiAPI } from '../services/api';
 
 interface MediaLibraryProps {
   onClose: () => void;
@@ -53,6 +53,13 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ onClose }) => {
     } catch (e) {
       console.error('Alt text generation failed', e);
     }
+  };
+
+  const serverOrigin = (api.defaults.baseURL || '').replace(/\/?api\/?$/, '');
+  const toAbsoluteUrl = (u: string) => {
+    if (!u) return '';
+    if (/^https?:\/\//i.test(u)) return u;
+    return `${serverOrigin}${u.startsWith('/') ? u : `/${u}`}`;
   };
 
   const uploadRef = React.useRef<HTMLInputElement | null>(null);
@@ -142,7 +149,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ onClose }) => {
                   <div className="aspect-square bg-gray-200 flex items-center justify-center">
                     {item.type === 'image' ? (
                       <img 
-                        src={item.url} 
+                        src={toAbsoluteUrl(item.url)} 
                         alt={item.originalName}
                         className="w-full h-full object-cover"
                       />

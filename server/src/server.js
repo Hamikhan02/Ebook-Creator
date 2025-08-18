@@ -41,6 +41,15 @@ app.use(cors({
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
+// Static upload files (try both potential locations)
+const projectUploads = path.resolve(__dirname, '../../uploads');
+const serverUploads = path.resolve(__dirname, '../uploads');
+console.log('[STATIC] Serving uploads from:', projectUploads);
+console.log('[STATIC] Also serving uploads from (fallback):', serverUploads);
+app.use('/uploads', (req, res, next) => { res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin'); next(); });
+app.use('/uploads', express.static(projectUploads));
+app.use('/uploads', express.static(serverUploads));
+
 // API routes
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
@@ -50,8 +59,6 @@ app.use('/api/media', mediaRoutes);
 app.use('/api/exports', exportRoutes);
 app.use('/api', versionRoutes);
 app.use('/api/notifications', notificationRoutes);
-// Serve uploaded media files
-app.use('/uploads', express.static(path.join(__dirname, '../../uploads')));
 app.use('/api/ai', aiRoutes);
 
 // Health check endpoint
