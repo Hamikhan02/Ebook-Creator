@@ -774,6 +774,9 @@ export const useEbookStore = create<EbookStore>()(
           // Reload current project to get updated collaborators
           await get().setCurrentProject(state.currentProject.id);
           
+          // Trigger notification refresh for the invited user
+          window.dispatchEvent(new CustomEvent('refresh-notifications'));
+          
           console.log('Collaborator invited successfully');
           set({ loading: false });
         } catch (error: any) {

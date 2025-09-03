@@ -96,12 +96,18 @@ export const useAuthStore = create<AuthStore>()(
         const token = localStorage.getItem('token');
         if (token) {
           try {
+            set({ loading: true });
             const response = await authAPI.verify();
-            set({ user: response.data.user, isAuthenticated: true });
+            set({ user: response.data.user, isAuthenticated: true, loading: false });
           } catch (error) {
+            // Clear both localStorage and store state on token verification failure
             localStorage.removeItem('token');
-            set({ user: null, isAuthenticated: false });
+            localStorage.removeItem('user');
+            set({ user: null, isAuthenticated: false, loading: false, error: null });
           }
+        } else {
+          // Ensure clean state when no token exists
+          set({ user: null, isAuthenticated: false, loading: false });
         }
       }
     }),
@@ -111,7 +117,9 @@ export const useAuthStore = create<AuthStore>()(
       partialize: (state) => ({ 
         user: state.user, 
         isAuthenticated: state.isAuthenticated 
-      })
+      }),
+      // Prevent hydration conflicts by skipping persistence during initialization
+      skipHydration: false,
     }
   )
 );

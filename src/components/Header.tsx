@@ -21,9 +21,37 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenAuth }) =
     try {
       const res = await notificationsAPI.list(1, 10, true);
       setNotifs(res.data?.notifications || []);
-    } catch {}
+    } catch (error) {
+      console.error('Failed to load notifications:', error);
+    }
   };
-  useEffect(() => { loadNotifs(); }, []);
+
+  // Load notifications on mount and when user changes
+  useEffect(() => { 
+    if (user) {
+      loadNotifs(); 
+    } else {
+      setNotifs([]);
+    }
+  }, [user]);
+
+  // Periodic refresh of notifications every 30 seconds
+  useEffect(() => {
+    if (!user) return;
+    
+    const interval = setInterval(loadNotifs, 30000);
+    return () => clearInterval(interval);
+  }, [user]);
+
+  // Listen for custom events to refresh notifications
+  useEffect(() => {
+    const handleRefreshNotifications = () => {
+      if (user) loadNotifs();
+    };
+
+    window.addEventListener('refresh-notifications', handleRefreshNotifications);
+    return () => window.removeEventListener('refresh-notifications', handleRefreshNotifications);
+  }, [user]);
   const [dyslexic, setDyslexic] = useState(false);
 
   useEffect(() => {
@@ -108,24 +136,86 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenAuth }) =
                 <div className="absolute right-0 mt-2 w-80 modal-content py-2">
                   <div className="px-3 py-2 text-sm font-semibold text-gray-700">Notifications</div>
                   {notifs.length === 0 ? (
-                    <div className="px-3 py-4 text-sm text-gray-500">No new notifications</div>
+                    <div className="px-3 py-8 text-center">
+                      <Bell className="mx-auto text-gray-300 mb-2" size={32} />
+                      <div className="text-sm text-gray-500">No new notifications</div>
+                      <div className="text-xs text-gray-400 mt-1">You're all caught up!</div>
+                    </div>
                   ) : (
-                    notifs.map(n => (
-                      <div key={n._id} className="px-3 py-2 text-sm border-t flex items-start justify-between">
-                        <div className="pr-2">
-                          <div className="text-gray-800">{n.message}</div>
-                          <div className="text-xs text-gray-500">{new Date(n.createdAt).toLocaleString?.()}</div>
-                        </div>
-                        {n.type === 'invite' ? (
-                          <div className="flex gap-2">
-                            <button onClick={async () => { await notificationsAPI.acceptInvite(n._id); await notificationsAPI.markRead(n._id); await loadProjects(); loadNotifs(); }} className="text-green-600 hover:text-green-700" title="Accept"><Check size={16} /></button>
-                            <button onClick={async () => { await notificationsAPI.declineInvite(n._id); await notificationsAPI.markRead(n._id); loadNotifs(); }} className="text-red-600 hover:text-red-700" title="Decline"><XIcon size={16} /></button>
+                    <div className="max-h-96 overflow-y-auto">
+                      {notifs.map(n => (
+                        <div key={n._id} className="px-3 py-3 text-sm border-t border-gray-100 flex items-start justify-between hover:bg-gray-50">
+                          <div className="pr-3 flex-1">
+                            <div className="text-gray-800 font-medium mb-1">{n.message}</div>
+                            {n.meta?.inviter && (
+                              <div className="text-xs text-gray-500 mb-1">
+                                From: {n.meta.inviter.name}
+                              </div>
+                            )}
+                            <div className="text-xs text-gray-400">{new Date(n.createdAt).toLocaleString?.()}</div>
                           </div>
-                        ) : (
-                          <button onClick={async () => { await notificationsAPI.markRead(n._id); loadNotifs(); }} className="text-blue-600 hover:text-blue-700" title="Mark read">Mark</button>
-                        )}
+                          {n.type === 'invite' ? (
+                            <div className="flex gap-1 flex-shrink-0">
+                              <button 
+                                onClick={async () => { 
+                                  try {
+                                    await notificationsAPI.acceptInvite(n._id); 
+                                    await notificationsAPI.markRead(n._id); 
+                                    await loadProjects(); 
+                                    loadNotifs();
+                                    setNotifOpen(false);
+                                  } catch (error) {
+                                    console.error('Error accepting invite:', error);
+                                  }
+                                }} 
+                                className="p-1 text-green-600 hover:text-green-700 hover:bg-green-50 rounded" 
+                                title="Accept invitation"
+                              >
+                                <Check size={14} />
+                              </button>
+                              <button 
+                                onClick={async () => { 
+                                  try {
+                                    await notificationsAPI.declineInvite(n._id); 
+                                    await notificationsAPI.markRead(n._id); 
+                                    loadNotifs(); 
+                                  } catch (error) {
+                                    console.error('Error declining invite:', error);
+                                  }
+                                }} 
+                                className="p-1 text-red-600 hover:text-red-700 hover:bg-red-50 rounded" 
+                                title="Decline invitation"
+                              >
+                                <XIcon size={14} />
+                              </button>
+                            </div>
+                          ) : (
+                            <button 
+                              onClick={async () => { 
+                                try {
+                                  await notificationsAPI.markRead(n._id); 
+                                  loadNotifs(); 
+                                } catch (error) {
+                                  console.error('Error marking as read:', error);
+                                }
+                              }} 
+                              className="p-1 text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded text-xs" 
+                              title="Mark as read"
+                            >
+                              ✓
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                      <div className="px-3 py-2 border-t border-gray-100">
+                        <button 
+                          onClick={loadNotifs}
+                          className="w-full text-xs text-blue-600 hover:text-blue-700 py-2"
+                        >
+                          Refresh notifications
+                        </button>
                       </div>
-                    ))
+                    </div>
                   )}
                 </div>
               )}

@@ -258,13 +258,18 @@ router.post('/:projectId/collaborators', authMiddleware, projectOwnershipMiddlew
     await req.project.addCollaborator(user._id, role);
     await Activity.create({ projectId: req.params.projectId, type: 'collaborator_add', actor: req.user._id, message: `Added collaborator ${user.email} as ${role}`, payload: { userId: user._id, role } });
     // Create in-app notification for invitee
-    await Notification.create({
+    const notification = await Notification.create({
       userId: user._id,
       type: 'invite',
       projectId: req.params.projectId,
       message: `You were invited to collaborate on "${req.project.title}" as ${role}`,
       meta: { role, inviter: { id: req.user._id, name: req.user.name } }
     });
+    
+    console.log('=== NOTIFICATION CREATED ===');
+    console.log('Notification ID:', notification._id);
+    console.log('For user ID:', user._id);
+    console.log('Notification content:', notification.message);
     
     res.json({
       message: 'Collaborator added successfully',
