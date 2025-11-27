@@ -271,7 +271,7 @@ export const ChapterNavigation: React.FC<ChapterNavigationProps> = ({
                               className="w-full text-left px-3 py-1.5 text-xs text-gray-700 hover:bg-gray-100 flex items-center space-x-2"
                             >
                               <Edit3 size={12} />
-                              <span>Edit Title</span>
+                              <span>Edit title</span>
                             </button>
                             <button 
                               onClick={(e) => {
