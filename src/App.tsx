@@ -32,11 +32,24 @@ function App() {
         console.error('Failed to initialize auth:', error);
       }
     };
+    
+    const handleAuthLogout = () => {
+      // Handle forced logout from API interceptor
+      useAuthStore.getState().logout();
+    };
+    
     initialize();
+    
+    // Set up event listeners
     const open = () => setIsVersionsOpen(true);
     window.addEventListener('open-versions', open as any);
-    return () => window.removeEventListener('open-versions', open as any);
-  }, [initializeAuth]);
+    window.addEventListener('auth-logout', handleAuthLogout);
+    
+    return () => {
+      window.removeEventListener('open-versions', open as any);
+      window.removeEventListener('auth-logout', handleAuthLogout);
+    };
+  }, []); // Remove initializeAuth dependency to prevent loops
 
   // Load projects when authenticated
   useEffect(() => {

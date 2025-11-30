@@ -1,0 +1,2297 @@
+route files 
+ai.js
+import express from 'express'; // Changed require to import
+import fetch from 'node-fetch'; // Standard global fetch fallback, but explicit import is safer
+// FIX: Changed named import { authMiddleware } to default import authMiddleware, 
+// assuming ../middleware/auth.js exports it as default.
+import authMiddleware from '../middleware/auth.js'; 
+
+const router = express.Router();
+
+let writeGood;
+try {
+    // Lazy import for write-good (note: dynamic import returns a promise)
+    // We must handle this differently than require(). 
+    // Since this is a library, we'll keep the try/catch logic simple for demonstration, 
+    // but in a real-world scenario, you might want to switch to a synchronous alternative 
+    // or handle the promise in the route handlers.
+    // For now, we rely on the file system being able to handle a dynamic require.
+    // NOTE: This is the ONLY place a synchronous "require" is acceptable for a try-catch pattern.
+    writeGood = require('write-good'); 
+} catch (e) {
+    writeGood = null;
+}
+
+// Utility: basic heuristic summary fallback
+function heuristicSummarize(htmlOrText, maxSentences = 5) {
+    try {
+        const text = (htmlOrText || '')
+            .replace(/<[^>]*>/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+        if (!text) return '';
+        const sentences = text
+            .split(/(?<=[.!?])\s+/)
+            .filter(s => s && s.length > 2);
+        const first = sentences.slice(0, maxSentences).join(' ');
+        return first || text.slice(0, 500);
+    } catch (e) {
+        return '';
+    }
+}
+
+async function callOpenAISummarize(text) {
+    const apiKey = process.env.OPENAI_API_KEY;
+    if (!apiKey) return null;
+    try {
+        // Use the imported fetch
+        const response = await fetch('https://api.openai.com/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${apiKey}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+                messages: [
+                    { role: 'system', content: 'You are an assistant that concisely summarizes book chapters into 3-7 bullet points followed by a 2-3 sentence overview.' },
+                    { role: 'user', content: `Summarize this chapter content succinctly:\n\n${text}` }
+                ],
+                temperature: 0.3,
+                max_tokens: 400
+            })
+        });
+        if (!response.ok) return null;
+        const data = await response.json();
+        const summary = data?.choices?.[0]?.message?.content?.trim();
+        return summary || null;
+    } catch (err) {
+        return null;
+    }
+}
+
+// POST /api/ai/summarize
+router.post('/summarize', authMiddleware, async (req, res) => {
+    try {
+        const { text } = req.body;
+        if (!text || typeof text !== 'string') {
+            return res.status(400).json({ error: 'Invalid input', message: 'text is required' });
+        }
+        // Try OpenAI first, then fallback
+        const ai = await callOpenAISummarize(text);
+        const summary = ai || heuristicSummarize(text, 5);
+        return res.json({ summary, provider: ai ? 'openai' : 'heuristic' });
+    } catch (error) {
+        return res.status(500).json({ error: 'Failed to summarize', message: error.message });
+    }
+});
+
+// Simple grammar/style suggestion fallback: naive tips
+function heuristicSuggestions(htmlOrText) {
+    const text = (htmlOrText || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+    const suggestions = [];
+    if (!text) return ['Add more content so we can analyze grammar, style, and tone.'];
+
+    const words = text.split(/\s+/).filter(Boolean);
+    const sentences = text.split(/(?<=[.!?])\s+/).filter(Boolean);
+    const paragraphs = text.split(/\n\s*\n/);
+
+    const avgSentenceLength = words.length / Math.max(1, sentences.length);
+    const longSentences = sentences.filter(s => s.split(/\s+/).length > 30);
+    const adverbMatches = text.match(/\b\w+ly\b/gi) || [];
+    const passiveMatches = text.match(/\b(?:is|are|was|were|be|been|being)\s+\w+(?:ed|en)\b/gi) || [];
+    const fillerCount = (text.match(/\b(very|really|just|that)\b/gi) || []).length;
+    const exclamations = (text.match(/!/g) || []).length;
+
+    // Repetition detection (top frequent words excluding stopwords)
+    const stop = new Set(['the','a','an','and','or','but','if','in','on','at','to','of','for','with','as','by','is','are','was','were','be','been','being','it','this','that','these','those','i','you','he','she','we','they']);
+    const freq = new Map();
+    for (const w of words.map(w => w.toLowerCase().replace(/[^a-z']/g, ''))) {
+        if (!w || stop.has(w)) continue;
+        freq.set(w, (freq.get(w) || 0) + 1);
+    }
+    const topRepeats = [...freq.entries()].filter(([,c]) => c >= 5).sort((a,b) => b[1]-a[1]).slice(0,3).map(([w]) => w);
+
+    if (avgSentenceLength > 22) {
+        suggestions.push('Split long sentences (aim for 14–20 words on average) to improve readability.');
+    }
+    if (longSentences.length >= 1) {
+        suggestions.push(`Break up ${longSentences.length} very long sentence${longSentences.length>1?'s':''} (>30 words).`);
+    }
+    if (paragraphs.some(p => p.split(/\s+/).length > 120)) {
+        suggestions.push('Divide very long paragraphs into smaller chunks, each focused on one idea.');
+    }
+    if (adverbMatches.length > Math.max(8, Math.floor(words.length * 0.05))) {
+        suggestions.push('Reduce heavy use of -ly adverbs; prefer precise verbs and nouns.');
+    }
+    if (passiveMatches.length > 5) {
+        suggestions.push('Minimize passive voice (forms of “to be” + past participle); use active voice where possible.');
+    }
+    if (fillerCount > 6) {
+        suggestions.push('Cut filler words like "very", "really", "just", and extra "that" for tighter prose.');
+    }
+    if (exclamations > 3) {
+        suggestions.push('Limit exclamation marks; convey emphasis with word choice and structure.');
+    }
+    if (topRepeats.length > 0) {
+        suggestions.push(`Avoid repeating words like ${topRepeats.map(w => '“'+w+'”').join(', ')}; vary vocabulary.`);
+    }
+
+    // Ensure at least a few actionable items
+    if (suggestions.length < 5) {
+        const fallbacks = [
+            'Use specific, concrete nouns and strong verbs to clarify meaning.',
+            'Tighten intros and conclusions; remove redundancies for better flow.',
+            'Ensure consistent tense and narrative perspective throughout.',
+            'Add informative subheadings to guide readers through sections.',
+            'Read the text aloud to identify awkward phrasing and pacing issues.'
+        ];
+        for (const tip of fallbacks) {
+            if (suggestions.length >= 5) break;
+            suggestions.push(tip);
+        }
+    }
+
+    // Cap list length and deduplicate
+    const unique = Array.from(new Set(suggestions.map(s => s.trim()))).filter(Boolean);
+    return unique.slice(0, 10);
+}
+
+async function callOpenAISuggestions(text, goals) {
+    const apiKey = process.env.OPENAI_API_KEY;
+    if (!apiKey) return null;
+    try {
+        const response = await fetch('https://api.openai.com/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${apiKey}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+                messages: [
+                    { role: 'system', content: 'You are an editor. Provide concrete grammar/style/tone suggestions with examples. Return concise bullet points.' },
+                    { role: 'user', content: `Text:\n${text}\n\nGoals (optional): ${goals || 'clarity'}\nReturn: 5-10 actionable suggestions.` }
+                ],
+                temperature: 0.4,
+                max_tokens: 500
+            })
+        });
+        if (!response.ok) return null;
+        const data = await response.json();
+        const content = data?.choices?.[0]?.message?.content?.trim();
+        return content || null;
+    } catch (err) {
+        return null;
+    }
+}
+
+// POST /api/ai/suggest
+router.post('/suggest', authMiddleware, async (req, res) => {
+    try {
+        const { text, goals } = req.body;
+        if (!text || typeof text !== 'string') {
+            return res.status(400).json({ error: 'Invalid input', message: 'text is required' });
+        }
+        // 1) Try write-good (free, offline)
+        if (writeGood) {
+            try {
+                const results = writeGood(text, { passive: true, illusion: true, thereIs: true, so: true });
+                if (Array.isArray(results) && results.length > 0) {
+                    const wg = results
+                        .slice(0, 10)
+                        .map(r => (r && r.reason ? r.reason : 'Consider rephrasing this sentence.'));
+                    return res.json({ suggestions: wg, provider: 'write-good' });
+                }
+            } catch (e) {
+                // fall through
+            }
+        }
+
+        // 2) Try OpenAI if configured
+        const ai = await callOpenAISuggestions(text, goals);
+        let suggestions = ai ? ai.split('\n').map(s => s.trim()).filter(Boolean) : heuristicSuggestions(text);
+        if (!Array.isArray(suggestions) || suggestions.length === 0) {
+            suggestions = heuristicSuggestions(text);
+        }
+        return res.json({ suggestions, provider: ai ? 'openai' : 'heuristic' });
+    } catch (error) {
+        return res.status(500).json({ error: 'Failed to generate suggestions', message: error.message });
+    }
+});
+
+// POST /api/ai/alt-text
+router.post('/alt-text', authMiddleware, async (req, res) => {
+    try {
+        const { filename, description } = req.body;
+        const base = (description || filename || 'image').toString().replace(/[-_]/g, ' ');
+        const alt = `Illustration: ${base.trim()}`;
+        return res.json({ altText: alt });
+    } catch (error) {
+        return res.status(500).json({ error: 'Failed to generate alt text', message: error.message });
+    }
+});
+
+// POST /api/ai/cover (placeholder)
+router.post('/cover', authMiddleware, async (req, res) => {
+    try {
+        const { prompt } = req.body;
+        // Placeholder image using picsum with seed
+        const seed = encodeURIComponent((prompt || 'book cover').slice(0, 50));
+        const url = `https://picsum.photos/seed/${seed}/640/960`;
+        return res.json({ imageUrl: url, provider: 'placeholder' });
+    } catch (error) {
+        return res.status(500).json({ error: 'Failed to generate cover', message: error.message });
+    }
+});
+
+export default router; // Changed module.exports = router to export default router
+
+route
+auth.js
+
+const express = require('express');
+const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
+const User = require('../models/User');
+const { authMiddleware } = require('../middleware/auth');
+
+const router = express.Router();
+
+// Generate JWT token
+const generateToken = (userId) => {
+  console.log('JWT_SECRET:', process.env.JWT_SECRET ? 'EXISTS' : 'MISSING');
+  console.log('JWT_SECRET length:', process.env.JWT_SECRET ? process.env.JWT_SECRET.length : 0);
+  
+  if (!process.env.JWT_SECRET) {
+    throw new Error('JWT_SECRET is not defined in environment variables');
+  }
+  
+  return jwt.sign({ userId }, process.env.JWT_SECRET, {
+    expiresIn: process.env.JWT_EXPIRES_IN || '7d'
+  });
+};
+
+// Register new user
+router.post('/register', async (req, res) => {
+  try {
+    const { name, email, password } = req.body;
+    
+    // Check if user exists
+    const existingUser = await User.findOne({ email });
+    if (existingUser) {
+      return res.status(400).json({
+        error: 'User already exists',
+        message: 'An account with this email already exists'
+      });
+    }
+    
+    // Create new user
+    const user = new User({
+      name,
+      email,
+      password
+    });
+    
+    await user.save();
+    
+    // Generate token
+    const token = generateToken(user._id);
+    
+    res.status(201).json({
+      message: 'User created successfully',
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        subscription: user.subscription,
+        preferences: user.preferences
+      },
+      token
+    });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(400).json({
+        error: 'Email already exists',
+        message: 'An account with this email already exists'
+      });
+    }
+    
+    res.status(500).json({
+      error: 'Registration failed',
+      message: error.message
+    });
+  }
+});
+
+// Login user
+router.post('/login', async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    
+    // Find user with password
+    const user = await User.findOne({ email }).select('+password');
+    
+    if (!user) {
+      return res.status(401).json({
+        error: 'Invalid credentials',
+        message: 'Email or password is incorrect'
+      });
+    }
+    
+    // Check password
+    const isValidPassword = await user.correctPassword(password, user.password);
+    
+    if (!isValidPassword) {
+      return res.status(401).json({
+        error: 'Invalid credentials',
+        message: 'Email or password is incorrect'
+      });
+    }
+    
+    // Check if account is active
+    if (!user.isActive) {
+      return res.status(401).json({
+        error: 'Account deactivated',
+        message: 'Your account has been deactivated'
+      });
+    }
+    
+    // Update last login
+    await user.updateLastLogin();
+    
+    // Generate token
+    const token = generateToken(user._id);
+    
+    res.json({
+      message: 'Login successful',
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        subscription: user.subscription,
+        preferences: user.preferences,
+        lastLoginAt: user.lastLoginAt
+      },
+      token
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Login failed',
+      message: error.message
+    });
+  }
+});
+
+// Get current user profile
+router.get('/profile', authMiddleware, async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id)
+      .populate('stats')
+      .select('-password');
+    
+    res.json({
+      user
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to fetch profile',
+      message: error.message
+    });
+  }
+});
+
+// Update user profile
+router.put('/profile', authMiddleware, async (req, res) => {
+  try {
+    const { name, preferences } = req.body;
+    const userId = req.user._id;
+    
+    const updates = {};
+    if (name) updates.name = name;
+    if (preferences) updates.preferences = { ...req.user.preferences, ...preferences };
+    
+    const user = await User.findByIdAndUpdate(
+      userId,
+      updates,
+      { new: true, runValidators: true }
+    ).select('-password');
+    
+    res.json({
+      message: 'Profile updated successfully',
+      user
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to update profile',
+      message: error.message
+    });
+  }
+});
+
+// Change password
+router.put('/change-password', authMiddleware, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    const userId = req.user._id;
+    
+    // Get user with password
+    const user = await User.findById(userId).select('+password');
+    
+    // Verify current password
+    const isValidPassword = await user.correctPassword(currentPassword, user.password);
+    
+    if (!isValidPassword) {
+      return res.status(400).json({
+        error: 'Invalid password',
+        message: 'Current password is incorrect'
+      });
+    }
+    
+    // Update password
+    user.password = newPassword;
+    await user.save();
+    
+    res.json({
+      message: 'Password changed successfully'
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to change password',
+      message: error.message
+    });
+  }
+});
+
+// Logout (client-side token removal)
+router.post('/logout', authMiddleware, (req, res) => {
+  res.json({
+    message: 'Logged out successfully'
+  });
+});
+
+// Verify token
+router.get('/verify', authMiddleware, (req, res) => {
+  res.json({
+    message: 'Token is valid',
+    user: {
+      id: req.user._id,
+      name: req.user.name,
+      email: req.user.email,
+      role: req.user.role
+    }
+  });
+});
+
+module.exports = router; 
+
+chapters.js
+
+const express = require('express');
+const Chapter = require('../models/Chapter');
+const Project = require('../models/Project');
+const { authMiddleware, projectOwnershipMiddleware } = require('../middleware/auth');
+
+const router = express.Router();
+const Activity = require('../models/Activity');
+
+// Get chapters for a project
+router.get('/project/:projectId', authMiddleware, projectOwnershipMiddleware, async (req, res) => {
+  try {
+    const { status, search } = req.query;
+    
+    const query = { projectId: req.params.projectId };
+    
+    if (status) {
+      query.status = status;
+    }
+    
+    if (search) {
+      query.$or = [
+        { title: { $regex: search, $options: 'i' } },
+        { content: { $regex: search, $options: 'i' } }
+      ];
+    }
+    
+    const chapters = await Chapter.find(query)
+      .populate('comments.user', 'name email')
+      .populate('revisions.editedBy', 'name email')
+      .sort({ order: 1 });
+    
+    res.json({ chapters });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to fetch chapters',
+      message: error.message
+    });
+  }
+});
+
+// Get single chapter
+router.get('/:chapterId', authMiddleware, async (req, res) => {
+  try {
+    const chapter = await Chapter.findById(req.params.chapterId)
+      .populate('comments.user', 'name email')
+      .populate('comments.replies.user', 'name email')
+      .populate('revisions.editedBy', 'name email');
+    
+    if (!chapter) {
+      return res.status(404).json({
+        error: 'Chapter not found',
+        message: 'The requested chapter does not exist'
+      });
+    }
+    
+    // Check if user has access to the project
+    const project = await Project.findById(chapter.projectId);
+    const isOwner = project.author.toString() === req.user._id.toString();
+    const isCollaborator = project.collaborators.some(
+      collab => collab.user.toString() === req.user._id.toString() && collab.status === 'accepted'
+    );
+    
+    if (!isOwner && !isCollaborator) {
+      return res.status(403).json({
+        error: 'Access denied',
+        message: 'You do not have permission to access this chapter'
+      });
+    }
+    
+    res.json({ chapter });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to fetch chapter',
+      message: error.message
+    });
+  }
+});
+
+// Create new chapter
+router.post('/', authMiddleware, async (req, res) => {
+  try {
+    const { projectId, title, content, order } = req.body;
+    
+    // Check project access
+    const project = await Project.findById(projectId);
+    if (!project) {
+      return res.status(404).json({
+        error: 'Project not found',
+        message: 'The specified project does not exist'
+      });
+    }
+    
+    const isOwner = project.author.toString() === req.user._id.toString();
+    const collaborator = project.collaborators.find(
+      collab => collab.user.toString() === req.user._id.toString() && collab.status === 'accepted'
+    );
+    
+    if (!isOwner && (!collaborator || !collaborator.permissions.canEdit)) {
+      return res.status(403).json({
+        error: 'Access denied',
+        message: 'You do not have permission to create chapters in this project'
+      });
+    }
+    
+    // Get next order if not specified
+    let chapterOrder = order;
+    if (!chapterOrder) {
+      const lastChapter = await Chapter.findOne({ projectId }).sort({ order: -1 });
+      chapterOrder = lastChapter ? lastChapter.order + 1 : 0;
+    }
+    
+    const chapter = new Chapter({
+      projectId,
+      title,
+      content: content || '',
+      order: chapterOrder
+    });
+    
+    await chapter.save();
+    
+    // Update project statistics
+    await project.updateStatistics({
+      chapterCount: await Chapter.countDocuments({ projectId }),
+      lastEditedBy: req.user._id
+    });
+    await Activity.create({ projectId, type: 'chapter_create', actor: req.user._id, message: `Created chapter "${title}"`, payload: { chapterId: chapter._id } });
+    
+    res.status(201).json({
+      message: 'Chapter created successfully',
+      chapter
+    });
+  } catch (error) {
+    // Handle duplicate title error
+    if (error.code === 11000 && error.keyPattern && error.keyPattern.title) {
+      return res.status(400).json({
+        error: 'Duplicate chapter title',
+        message: 'A chapter with this title already exists in this project'
+      });
+    }
+    
+    res.status(500).json({
+      error: 'Failed to create chapter',
+      message: error.message
+    });
+  }
+});
+
+// Update chapter
+router.put('/:chapterId', authMiddleware, async (req, res) => {
+  try {
+    const { title, content, status, sections } = req.body;
+    
+    const chapter = await Chapter.findById(req.params.chapterId);
+    if (!chapter) {
+      return res.status(404).json({
+        error: 'Chapter not found',
+        message: 'The requested chapter does not exist'
+      });
+    }
+    
+    // Check project access
+    const project = await Project.findById(chapter.projectId);
+    const isOwner = project.author.toString() === req.user._id.toString();
+    const collaborator = project.collaborators.find(
+      collab => collab.user.toString() === req.user._id.toString() && collab.status === 'accepted'
+    );
+    
+    if (!isOwner && (!collaborator || !collaborator.permissions.canEdit)) {
+      return res.status(403).json({
+        error: 'Access denied',
+        message: 'You do not have permission to edit this chapter'
+      });
+    }
+    
+    // Create revision if content changed
+    if (content && content !== chapter.content) {
+      const changes = {
+        added: content.length - chapter.content.length,
+        removed: chapter.content.length > content.length ? chapter.content.length - content.length : 0,
+        modified: 1
+      };
+      
+      await chapter.createRevision(req.user._id, content, changes);
+    }
+    
+    // Update chapter (using save() to trigger pre-save middleware for word count calculation)
+    if (title) chapter.title = title;
+    if (content) chapter.content = content;
+    if (status) chapter.status = status;
+    if (sections) chapter.sections = sections;
+    
+    await chapter.save();
+    
+    const updatedChapter = await Chapter.findById(req.params.chapterId)
+      .populate('comments.user', 'name email')
+      .populate('revisions.editedBy', 'name email');
+    
+    // Update project statistics
+    const chapters = await Chapter.find({ projectId: chapter.projectId });
+    await project.updateStatistics({
+      wordCount: chapters.reduce((sum, ch) => sum + ch.wordCount, 0),
+      lastEditedBy: req.user._id
+    });
+    await Activity.create({ projectId: chapter.projectId, type: 'chapter_update', actor: req.user._id, message: `Updated chapter "${chapter.title}"`, payload: { chapterId: chapter._id } });
+    
+    res.json({
+      message: 'Chapter updated successfully',
+      chapter: updatedChapter
+    });
+  } catch (error) {
+    // Handle duplicate title error
+    if (error.code === 11000 && error.keyPattern && error.keyPattern.title) {
+      return res.status(400).json({
+        error: 'Duplicate chapter title',
+        message: 'A chapter with this title already exists in this project'
+      });
+    }
+    
+    res.status(500).json({
+      error: 'Failed to update chapter',
+      message: error.message
+    });
+  }
+});
+
+// Delete chapter
+router.delete('/:chapterId', authMiddleware, async (req, res) => {
+  try {
+    const chapter = await Chapter.findById(req.params.chapterId);
+    if (!chapter) {
+      return res.status(404).json({
+        error: 'Chapter not found',
+        message: 'The requested chapter does not exist'
+      });
+    }
+    
+    // Check project access
+    const project = await Project.findById(chapter.projectId);
+    const isOwner = project.author.toString() === req.user._id.toString();
+    const collaborator = project.collaborators.find(
+      collab => collab.user.toString() === req.user._id.toString() && collab.status === 'accepted'
+    );
+    
+    if (!isOwner && (!collaborator || !collaborator.permissions.canEdit)) {
+      return res.status(403).json({
+        error: 'Access denied',
+        message: 'You do not have permission to delete this chapter'
+      });
+    }
+    
+    await Chapter.findByIdAndDelete(req.params.chapterId);
+    
+    // Update project statistics
+    await project.updateStatistics({
+      chapterCount: await Chapter.countDocuments({ projectId: chapter.projectId }),
+      lastEditedBy: req.user._id
+    });
+    await Activity.create({ projectId: chapter.projectId, type: 'chapter_delete', actor: req.user._id, message: `Deleted chapter "${chapter.title}"`, payload: { chapterId: chapter._id } });
+    
+    res.json({
+      message: 'Chapter deleted successfully'
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to delete chapter',
+      message: error.message
+    });
+  }
+});
+
+// Reorder chapters
+router.put('/project/:projectId/reorder', authMiddleware, projectOwnershipMiddleware, async (req, res) => {
+  try {
+    const { chapterIds } = req.body; // Array of chapter IDs in new order
+    
+    if (!Array.isArray(chapterIds)) {
+      return res.status(400).json({
+        error: 'Invalid input',
+        message: 'chapterIds must be an array'
+      });
+    }
+    
+    // Check edit permissions
+    const collaborator = req.project.collaborators.find(
+      collab => collab.user.toString() === req.user._id.toString() && collab.status === 'accepted'
+    );
+    
+    if (!req.isOwner && (!collaborator || !collaborator.permissions.canEdit)) {
+      return res.status(403).json({
+        error: 'Access denied',
+        message: 'You do not have permission to reorder chapters'
+      });
+    }
+    
+    // Update chapter orders
+    const updatePromises = chapterIds.map((chapterId, index) => 
+      Chapter.findByIdAndUpdate(chapterId, { order: index })
+    );
+    
+    await Promise.all(updatePromises);
+    
+    // Update project statistics
+    await req.project.updateStatistics({
+      lastEditedBy: req.user._id
+    });
+    
+    res.json({
+      message: 'Chapters reordered successfully'
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to reorder chapters',
+      message: error.message
+    });
+  }
+});
+
+// Add comment to chapter
+router.post('/:chapterId/comments', authMiddleware, async (req, res) => {
+  try {
+    const { content, position } = req.body;
+    
+    const chapter = await Chapter.findById(req.params.chapterId);
+    if (!chapter) {
+      return res.status(404).json({
+        error: 'Chapter not found',
+        message: 'The requested chapter does not exist'
+      });
+    }
+    
+    // Check project access
+    const project = await Project.findById(chapter.projectId);
+    const isOwner = project.author.toString() === req.user._id.toString();
+    const collaborator = project.collaborators.find(
+      collab => collab.user.toString() === req.user._id.toString() && collab.status === 'accepted'
+    );
+    
+    if (!isOwner && (!collaborator || !collaborator.permissions.canComment)) {
+      return res.status(403).json({
+        error: 'Access denied',
+        message: 'You do not have permission to comment on this chapter'
+      });
+    }
+    
+    await chapter.addComment(req.user._id, content, position);
+    
+    const updatedChapter = await Chapter.findById(req.params.chapterId)
+      .populate('comments.user', 'name email');
+    
+    res.json({
+      message: 'Comment added successfully',
+      comments: updatedChapter.comments
+    });
+    await Activity.create({ projectId: chapter.projectId, type: 'comment_add', actor: req.user._id, message: `Added comment on "${chapter.title}"`, payload: { chapterId: chapter._id } });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to add comment',
+      message: error.message
+    });
+  }
+});
+
+// Resolve comment
+router.put('/:chapterId/comments/:commentId/resolve', authMiddleware, async (req, res) => {
+  try {
+    const chapter = await Chapter.findById(req.params.chapterId);
+    if (!chapter) {
+      return res.status(404).json({
+        error: 'Chapter not found',
+        message: 'The requested chapter does not exist'
+      });
+    }
+    
+    await chapter.resolveComment(req.params.commentId);
+    
+    res.json({
+      message: 'Comment resolved successfully'
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to resolve comment',
+      message: error.message
+    });
+  }
+});
+
+// Restore a chapter to a previous revision
+router.put('/:chapterId/revisions/:revisionId/restore', authMiddleware, async (req, res) => {
+  try {
+    const chapter = await Chapter.findById(req.params.chapterId);
+    if (!chapter) {
+      return res.status(404).json({
+        error: 'Chapter not found',
+        message: 'The requested chapter does not exist'
+      });
+    }
+
+    // Check project access
+    const project = await Project.findById(chapter.projectId);
+    const isOwner = project.author.toString() === req.user._id.toString();
+    const collaborator = project.collaborators.find(
+      collab => collab.user.toString() === req.user._id.toString() && collab.status === 'accepted'
+    );
+    if (!isOwner && (!collaborator || !collaborator.permissions.canEdit)) {
+      return res.status(403).json({
+        error: 'Access denied',
+        message: 'You do not have permission to restore revisions for this chapter'
+      });
+    }
+
+    const revision = chapter.revisions.find(r => r.id === req.params.revisionId);
+    if (!revision) {
+      return res.status(404).json({
+        error: 'Revision not found',
+        message: 'The specified revision does not exist'
+      });
+    }
+
+    // Create a revision of current content before restoring
+    await chapter.createRevision(req.user._id, chapter.content, { added: 0, removed: 0, modified: 1 });
+    // Restore content
+    chapter.content = revision.content;
+    await chapter.save();
+
+    const updatedChapter = await Chapter.findById(req.params.chapterId)
+      .populate('comments.user', 'name email')
+      .populate('revisions.editedBy', 'name email');
+
+    // Update project statistics
+    const chapters = await Chapter.find({ projectId: chapter.projectId });
+    await project.updateStatistics({
+      wordCount: chapters.reduce((sum, ch) => sum + ch.wordCount, 0),
+      lastEditedBy: req.user._id
+    });
+
+    res.json({
+      message: 'Chapter restored to selected revision successfully',
+      chapter: updatedChapter
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to restore revision',
+      message: error.message
+    });
+  }
+});
+
+module.exports = router; 
+
+exports.js
+
+const express = require('express');
+const Project = require('../models/Project');
+const Chapter = require('../models/Chapter');
+const { authMiddleware, projectOwnershipMiddleware } = require('../middleware/auth');
+
+const router = express.Router();
+
+// Get export history for a project
+router.get('/project/:projectId', authMiddleware, projectOwnershipMiddleware, async (req, res) => {
+  try {
+    // For now, we'll return a mock export history
+    // In a real implementation, you'd have an Export model
+    const exports = [
+      {
+        id: '1',
+        format: 'pdf',
+        status: 'completed',
+        downloadUrl: '/api/exports/1/download',
+        createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+      },
+      {
+        id: '2',
+        format: 'epub',
+        status: 'processing',
+        createdAt: new Date(Date.now() - 30 * 60 * 1000)
+      }
+    ];
+    
+    res.json({ exports });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to fetch export history',
+      message: error.message
+    });
+  }
+});
+
+// Create new export
+router.post('/project/:projectId', authMiddleware, projectOwnershipMiddleware, async (req, res) => {
+  try {
+    const { format, options = {} } = req.body;
+    
+    if (!['pdf', 'epub'].includes(format)) {
+      return res.status(400).json({
+        error: 'Invalid format',
+        message: 'Format must be either "pdf" or "epub"'
+      });
+    }
+    
+    // Check export permissions
+    const collaborator = req.project.collaborators.find(
+      collab => collab.user.toString() === req.user._id.toString() && collab.status === 'accepted'
+    );
+    
+    if (!req.isOwner && (!collaborator || !collaborator.permissions.canExport)) {
+      return res.status(403).json({
+        error: 'Access denied',
+        message: 'You do not have permission to export this project'
+      });
+    }
+    
+    // Get project data
+    const project = await Project.findById(req.params.projectId)
+      .populate('author', 'name email');
+    
+    const chapters = await Chapter.find({ projectId: req.params.projectId })
+      .sort({ order: 1 });
+    
+    // Generate export content based on format
+    const generateExportContent = (format, exportData) => {
+      if (format === 'pdf' || format === 'epub') {
+        // Generate HTML content for both PDF and EPUB
+        const tableOfContents = exportData.options.includeTableOfContents 
+          ? `
+            <div class="table-of-contents">
+              <h2>Table of Contents</h2>
+              <ul>
+                ${exportData.chapters.map((chapter, index) => 
+                  `<li><a href="#chapter-${index + 1}">${chapter.title}</a></li>`
+                ).join('')}
+              </ul>
+            </div>
+          ` : '';
+
+        const injectedCss = exportData.options.customCss ? `\n<style>\n${exportData.options.customCss}\n</style>` : '';
+        return `
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <title>${exportData.project.title}</title>
+            <style>
+              body { 
+                font-family: 'Georgia', serif; 
+                line-height: 1.6; 
+                max-width: 800px; 
+                margin: 0 auto; 
+                padding: 40px 20px; 
+                color: #333; 
+              }
+              h1 { 
+                font-size: 2.5em; 
+                margin-bottom: 0.5em; 
+                border-bottom: 3px solid #eee; 
+                padding-bottom: 20px; 
+              }
+              h2 { 
+                font-size: 1.8em; 
+                margin-top: 40px; 
+                margin-bottom: 20px; 
+                color: #555; 
+              }
+              .meta { 
+                color: #666; 
+                font-style: italic; 
+                margin-bottom: 30px; 
+                padding: 15px; 
+                background: #f9f9f9; 
+                border-left: 4px solid #ccc; 
+              }
+              .chapter { 
+                margin-bottom: 50px; 
+                padding-top: 30px; 
+                page-break-before: auto; 
+              }
+              .chapter-title {
+                font-size: 1.5em;
+                margin-bottom: 20px;
+                color: #444;
+                border-bottom: 1px solid #ddd;
+                padding-bottom: 10px;
+              }
+              .chapter-content {
+                text-align: justify;
+              }
+              .chapter-content p {
+                margin-bottom: 1em;
+              }
+              .table-of-contents {
+                margin: 30px 0;
+                padding: 20px;
+                background: #f5f5f5;
+                border-radius: 5px;
+              }
+              .table-of-contents ul {
+                list-style-type: none;
+                padding-left: 0;
+              }
+              .table-of-contents li {
+                margin: 8px 0;
+                padding-left: 20px;
+              }
+              .table-of-contents a {
+                text-decoration: none;
+                color: #333;
+              }
+              .table-of-contents a:hover {
+                color: #0066cc;
+              }
+              .stats {
+                font-size: 0.9em;
+                color: #666;
+                margin-top: 10px;
+              }
+              @media print {
+                body { margin: 0; padding: 20px; }
+                .chapter { page-break-before: always; }
+                .chapter:first-child { page-break-before: avoid; }
+              }
+            </style>
+            ${injectedCss}
+          </head>
+          <body>
+            <h1>${exportData.project.title}</h1>
+            ${exportData.project.coverImage ? `
+            <div style="margin: 20px 0; text-align: center;">
+              <img src="${exportData.project.coverImage}" alt="Book Cover" style="max-width: 100%; height: auto; border: 1px solid #ddd; border-radius: 6px;" />
+            </div>
+            ` : ''}
+            
+            <div class="meta">
+              <strong>Author:</strong> ${exportData.project.author}<br>
+              <strong>Exported:</strong> ${new Date().toLocaleDateString()}<br>
+              <strong>Chapters:</strong> ${exportData.chapters.length}<br>
+              <strong>Total Word Count:</strong> ${exportData.chapters.reduce((sum, ch) => sum + (ch.wordCount || 0), 0)} words
+            </div>
+
+            ${tableOfContents}
+
+            <div class="chapters">
+              ${exportData.chapters.map((chapter, index) => `
+                <div class="chapter" id="chapter-${index + 1}">
+                  <h2 class="chapter-title">${chapter.title}</h2>
+                  <div class="chapter-content">
+                    ${chapter.content || '<p><em>No content available for this chapter.</em></p>'}
+                  </div>
+                  <div class="stats">
+                    Word count: ${chapter.wordCount || 0} | 
+                    Reading time: ${chapter.estimatedReadTime || 0} min
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+
+            <footer style="margin-top: 50px; padding-top: 20px; border-top: 1px solid #eee; text-align: center; color: #666;">
+              <p>Generated by E-Book Maker on ${new Date().toLocaleDateString()}</p>
+            </footer>
+          </body>
+          </html>
+        `;
+      }
+      return '';
+    };
+
+    // Create export data structure
+    const exportData = {
+      project: {
+        title: project.title,
+        description: project.description,
+        author: project.author.name,
+        createdAt: project.createdAt,
+        coverImage: project.coverImage,
+        metadata: project.metadata,
+        settings: project.settings
+      },
+      chapters: chapters.map(chapter => ({
+        title: chapter.title,
+        content: chapter.content,
+        order: chapter.order,
+        wordCount: chapter.wordCount,
+        estimatedReadTime: chapter.estimatedReadTime
+      })),
+      format,
+      options: {
+        includeImages: options.includeImages !== false,
+        includeTableOfContents: options.includeTableOfContents !== false,
+        customCss: options.customCss || null
+      }
+    };
+    
+    // Generate the export content
+    const exportContent = generateExportContent(format, exportData);
+
+    // Persist HTML content and also generate binary outputs as needed
+    const exportId = Date.now().toString();
+    const exportResponse = {
+      id: exportId,
+      format,
+      status: 'completed',
+      content: exportContent,
+      downloadUrl: `/api/exports/${exportId}/download`,
+      createdAt: new Date(),
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      project: {
+        title: exportData.project.title,
+        author: exportData.project.author
+      },
+      stats: {
+        chapters: exportData.chapters.length,
+        wordCount: exportData.chapters.reduce((sum, ch) => sum + (ch.wordCount || 0), 0)
+      }
+    };
+    
+    // Update project export count
+    await req.project.updateStatistics({
+      exportCount: (req.project.statistics.exportCount || 0) + 1
+    });
+    
+    // Store export content temporarily (in a real app, you'd use a database or file storage)
+    global.exports = global.exports || {};
+    global.exports[exportId] = {
+      ...exportResponse,
+      content: exportContent
+    };
+    
+    console.log(`Export ${exportId} created successfully for project "${exportData.project.title}"`);
+    
+    res.status(201).json({
+      message: 'Export created successfully',
+      export: exportResponse
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to create export',
+      message: error.message
+    });
+  }
+});
+
+// Get export status
+router.get('/:exportId/status', authMiddleware, async (req, res) => {
+  try {
+    // Mock export status
+    const exportId = req.params.exportId;
+    const mockExport = {
+      id: exportId,
+      format: 'pdf',
+      status: Math.random() > 0.3 ? 'completed' : 'processing',
+      progress: Math.min(100, Math.floor(Math.random() * 100) + 50),
+      createdAt: new Date(Date.now() - 60 * 1000),
+      ...(Math.random() > 0.3 && {
+        completedAt: new Date(),
+        downloadUrl: `/api/exports/${exportId}/download`,
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+      })
+    };
+    
+    res.json({ export: mockExport });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to fetch export status',
+      message: error.message
+    });
+  }
+});
+
+// Download export
+router.get('/:exportId/download', authMiddleware, async (req, res) => {
+  try {
+    const exportId = req.params.exportId;
+    
+    console.log(`=== DOWNLOAD EXPORT DEBUG ===`);
+    console.log(`Export ID: ${exportId}`);
+    console.log(`Global exports available:`, Object.keys(global.exports || {}));
+    
+    // Get export from temporary storage
+    const exportData = global.exports && global.exports[exportId];
+    
+    if (!exportData) {
+      console.log(`Export ${exportId} not found in storage`);
+      return res.status(404).json({
+        error: 'Export not found',
+        message: 'The requested export does not exist or has expired'
+      });
+    }
+    
+    console.log(`Found export data for ${exportId}:`, {
+      format: exportData.format,
+      hasContent: !!exportData.content,
+      contentLength: exportData.content?.length,
+      projectTitle: exportData.project?.title
+    });
+    
+    // Check if export has expired
+    if (new Date() > new Date(exportData.expiresAt)) {
+      console.log(`Export ${exportId} has expired`);
+      delete global.exports[exportId];
+      return res.status(410).json({
+        error: 'Export expired',
+        message: 'The requested export has expired'
+      });
+    }
+    
+    // Set appropriate headers based on format
+    const format = exportData.format;
+    const cleanTitle = exportData.project.title.replace(/[^a-zA-Z0-9\s\-_]/g, '').replace(/\s+/g, '_');
+    const fileExtension = format === 'epub' ? 'epub' : format === 'pdf' ? 'pdf' : 'html';
+    const filename = `${cleanTitle}_${format}.${fileExtension}`;
+    
+    // Set CORS headers
+    res.setHeader('Access-Control-Allow-Origin', 'http://localhost:5173');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    
+    console.log(`Serving export ${exportId} for download: ${filename}`);
+    console.log(`Content length: ${exportData.content.length} characters`);
+
+    try {
+      if (format === 'pdf') {
+        const puppeteer = require('puppeteer');
+        const browser = await puppeteer.launch({ headless: 'new' });
+        const page = await browser.newPage();
+        await page.setContent(exportData.content, { waitUntil: 'networkidle0' });
+        const pdfBuffer = await page.pdf({ format: 'A4', printBackground: true });
+        await browser.close();
+        res.setHeader('Content-Type', 'application/pdf');
+        return res.send(pdfBuffer);
+      }
+      if (format === 'epub') {
+        const JSZip = require('jszip');
+        const zip = new JSZip();
+        // Minimal EPUB structure
+        zip.file('mimetype', 'application/epub+zip');
+        zip.folder('META-INF').file('container.xml', `<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>`);
+        const oebps = zip.folder('OEBPS');
+        oebps.file('index.xhtml', exportData.content);
+        oebps.file('content.opf', `<?xml version="1.0" encoding="UTF-8"?>
+<package version="2.0" unique-identifier="BookId" xmlns="http://www.idpf.org/2007/opf">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
+    <dc:title>${exportData.project.title}</dc:title>
+    <dc:language>en</dc:language>
+    <dc:creator>${exportData.project.author}</dc:creator>
+    <dc:identifier id="BookId">urn:uuid:${exportId}</dc:identifier>
+  </metadata>
+  <manifest>
+    <item id="index" href="index.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine toc="ncx">
+    <itemref idref="index"/>
+  </spine>
+</package>`);
+        const buffer = await zip.generateAsync({ type: 'nodebuffer' });
+        res.setHeader('Content-Type', 'application/epub+zip');
+        return res.send(buffer);
+      }
+    } catch (err) {
+      console.error('Binary export failed, falling back to HTML:', err);
+    }
+
+    // Fallback to HTML
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    return res.send(exportData.content);
+  } catch (error) {
+    console.error('Download export error:', error);
+    console.error('Error stack:', error.stack);
+    res.status(500).json({
+      error: 'Failed to download export',
+      message: error.message
+    });
+  }
+});
+
+// Delete export
+router.delete('/:exportId', authMiddleware, async (req, res) => {
+  try {
+    const exportId = req.params.exportId;
+    
+    // In a real implementation, you'd:
+    // 1. Verify the export exists and belongs to the user
+    // 2. Delete the export record from the database
+    // 3. Delete the physical file
+    
+    res.json({
+      message: 'Export deleted successfully'
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to delete export',
+      message: error.message
+    });
+  }
+});
+
+// Get export formats and options
+router.get('/formats', authMiddleware, (req, res) => {
+  try {
+    const formats = {
+      pdf: {
+        name: 'PDF',
+        description: 'Portable Document Format - great for printing and sharing',
+        options: {
+          pageSize: ['A4', 'A5', 'Letter'],
+          includeImages: true,
+          includeTableOfContents: true,
+          customCss: false
+        }
+      },
+      epub: {
+        name: 'EPUB',
+        description: 'Electronic Publication - ideal for e-readers',
+        options: {
+          includeImages: true,
+          includeTableOfContents: true,
+          customCss: true
+        }
+      }
+    };
+    
+    res.json({ formats });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to fetch export formats',
+      message: error.message
+    });
+  }
+});
+
+module.exports = router; 
+
+media.js
+const express = require('express');
+const multer = require('multer');
+const path = require('path');
+const fs = require('fs');
+const Media = require('../models/Media');
+const { authMiddleware, projectOwnershipMiddleware } = require('../middleware/auth');
+
+const router = express.Router();
+
+// Configure multer for file uploads
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const uploadDir = path.join(__dirname, '../../uploads');
+    if (!fs.existsSync(uploadDir)) {
+      fs.mkdirSync(uploadDir, { recursive: true });
+    }
+    cb(null, uploadDir);
+  },
+  filename: (req, file, cb) => {
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
+    cb(null, file.fieldname + '-' + uniqueSuffix + path.extname(file.originalname));
+  }
+});
+
+const fileFilter = (req, file, cb) => {
+  // Define allowed file types
+  const allowedTypes = {
+    'image/jpeg': 'image',
+    'image/png': 'image',
+    'image/gif': 'image',
+    'image/webp': 'image',
+    'video/mp4': 'video',
+    'video/mpeg': 'video',
+    'video/quicktime': 'video',
+    'audio/mpeg': 'audio',
+    'audio/wav': 'audio',
+    'audio/ogg': 'audio',
+    'application/pdf': 'document',
+    'application/msword': 'document',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'document'
+  };
+  
+  if (allowedTypes[file.mimetype]) {
+    cb(null, true);
+  } else {
+    cb(new Error('Invalid file type'), false);
+  }
+};
+
+const upload = multer({
+  storage,
+  fileFilter,
+  limits: {
+    fileSize: parseInt(process.env.UPLOAD_MAX_SIZE) || 10 * 1024 * 1024 // 10MB default
+  }
+});
+
+// Get media files for a project
+router.get('/project/:projectId', authMiddleware, projectOwnershipMiddleware, async (req, res) => {
+  try {
+    const { type, page = 1, limit = 20 } = req.query;
+    
+    const media = await Media.getByProject(req.params.projectId, type)
+      .limit(limit * 1)
+      .skip((page - 1) * limit);
+    
+    const total = await Media.countDocuments({ 
+      projectId: req.params.projectId,
+      ...(type && { type })
+    });
+    
+    res.json({
+      media,
+      pagination: {
+        page: parseInt(page),
+        limit: parseInt(limit),
+        total,
+        pages: Math.ceil(total / limit)
+      }
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to fetch media files',
+      message: error.message
+    });
+  }
+});
+
+// Get single media file
+router.get('/:mediaId', authMiddleware, async (req, res) => {
+  try {
+    const media = await Media.findById(req.params.mediaId)
+      .populate('uploadedBy', 'name email')
+      .populate('usage.chapterId', 'title');
+    
+    if (!media) {
+      return res.status(404).json({
+        error: 'Media not found',
+        message: 'The requested media file does not exist'
+      });
+    }
+    
+    // Check project access
+    const Project = require('../models/Project');
+    const project = await Project.findById(media.projectId);
+    const isOwner = project.author.toString() === req.user._id.toString();
+    const isCollaborator = project.collaborators.some(
+      collab => collab.user.toString() === req.user._id.toString() && collab.status === 'accepted'
+    );
+    
+    if (!isOwner && !isCollaborator) {
+      return res.status(403).json({
+        error: 'Access denied',
+        message: 'You do not have permission to access this media file'
+      });
+    }
+    
+    res.json({ media });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to fetch media file',
+      message: error.message
+    });
+  }
+});
+
+// Upload media file
+router.post('/upload/:projectId', authMiddleware, projectOwnershipMiddleware, upload.single('file'), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        error: 'No file uploaded',
+        message: 'Please select a file to upload'
+      });
+    }
+    
+    // Check edit permissions
+    const collaborator = req.project.collaborators.find(
+      collab => collab.user.toString() === req.user._id.toString() && collab.status === 'accepted'
+    );
+    
+    if (!req.isOwner && (!collaborator || !collaborator.permissions.canEdit)) {
+      return res.status(403).json({
+        error: 'Access denied',
+        message: 'You do not have permission to upload files to this project'
+      });
+    }
+    
+    // Determine file type
+    const typeMap = {
+      'image/jpeg': 'image',
+      'image/png': 'image',
+      'image/gif': 'image',
+      'image/webp': 'image',
+      'video/mp4': 'video',
+      'video/mpeg': 'video',
+      'video/quicktime': 'video',
+      'audio/mpeg': 'audio',
+      'audio/wav': 'audio',
+      'audio/ogg': 'audio',
+      'application/pdf': 'document',
+      'application/msword': 'document',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'document'
+    };
+    
+    const media = new Media({
+      projectId: req.params.projectId,
+      uploadedBy: req.user._id,
+      filename: req.file.filename,
+      originalName: req.file.originalname,
+      mimeType: req.file.mimetype,
+      size: req.file.size,
+      type: typeMap[req.file.mimetype],
+      url: `/uploads/${req.file.filename}`,
+      description: req.body.description || '',
+      tags: req.body.tags ? req.body.tags.split(',').map(tag => tag.trim()) : [],
+      altText: req.body.altText || ''
+    });
+    
+    await media.save();
+    
+    await media.populate('uploadedBy', 'name email');
+    
+    res.status(201).json({
+      message: 'File uploaded successfully',
+      media
+    });
+  } catch (error) {
+    // Clean up uploaded file if database save fails
+    if (req.file) {
+      fs.unlink(req.file.path, (err) => {
+        if (err) console.error('Failed to delete uploaded file:', err);
+      });
+    }
+    
+    res.status(500).json({
+      error: 'Failed to upload file',
+      message: error.message
+    });
+  }
+});
+
+// Update media metadata
+router.put('/:mediaId', authMiddleware, async (req, res) => {
+  try {
+    const { description, tags, altText } = req.body;
+    
+    const media = await Media.findById(req.params.mediaId);
+    if (!media) {
+      return res.status(404).json({
+        error: 'Media not found',
+        message: 'The requested media file does not exist'
+      });
+    }
+    
+    // Check project access
+    const Project = require('../models/Project');
+    const project = await Project.findById(media.projectId);
+    const isOwner = project.author.toString() === req.user._id.toString();
+    const collaborator = project.collaborators.find(
+      collab => collab.user.toString() === req.user._id.toString() && collab.status === 'accepted'
+    );
+    
+    if (!isOwner && (!collaborator || !collaborator.permissions.canEdit)) {
+      return res.status(403).json({
+        error: 'Access denied',
+        message: 'You do not have permission to edit this media file'
+      });
+    }
+    
+    const updateData = {};
+    if (description !== undefined) updateData.description = description;
+    if (tags) updateData.tags = tags.split(',').map(tag => tag.trim());
+    if (altText !== undefined) updateData.altText = altText;
+    
+    const updatedMedia = await Media.findByIdAndUpdate(
+      req.params.mediaId,
+      updateData,
+      { new: true, runValidators: true }
+    ).populate('uploadedBy', 'name email');
+    
+    res.json({
+      message: 'Media updated successfully',
+      media: updatedMedia
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to update media',
+      message: error.message
+    });
+  }
+});
+
+// Delete media file
+router.delete('/:mediaId', authMiddleware, async (req, res) => {
+  try {
+    const media = await Media.findById(req.params.mediaId);
+    if (!media) {
+      return res.status(404).json({
+        error: 'Media not found',
+        message: 'The requested media file does not exist'
+      });
+    }
+    
+    // Check project access
+    const Project = require('../models/Project');
+    const project = await Project.findById(media.projectId);
+    const isOwner = project.author.toString() === req.user._id.toString();
+    const collaborator = project.collaborators.find(
+      collab => collab.user.toString() === req.user._id.toString() && collab.status === 'accepted'
+    );
+    
+    if (!isOwner && (!collaborator || !collaborator.permissions.canEdit)) {
+      return res.status(403).json({
+        error: 'Access denied',
+        message: 'You do not have permission to delete this media file'
+      });
+    }
+    
+    // Delete physical file
+    const filePath = path.join(__dirname, '../../uploads', media.filename);
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+    
+    await Media.findByIdAndDelete(req.params.mediaId);
+    
+    res.json({
+      message: 'Media file deleted successfully'
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to delete media file',
+      message: error.message
+    });
+  }
+});
+
+// Add media usage to chapter
+router.post('/:mediaId/usage/:chapterId', authMiddleware, async (req, res) => {
+  try {
+    const media = await Media.findById(req.params.mediaId);
+    if (!media) {
+      return res.status(404).json({
+        error: 'Media not found',
+        message: 'The requested media file does not exist'
+      });
+    }
+    
+    await media.addUsage(req.params.chapterId);
+    
+    res.json({
+      message: 'Media usage added successfully'
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to add media usage',
+      message: error.message
+    });
+  }
+});
+
+// Get project media statistics
+router.get('/project/:projectId/stats', authMiddleware, projectOwnershipMiddleware, async (req, res) => {
+  try {
+    const totalSizeResult = await Media.getTotalSizeByProject(req.params.projectId);
+    const totalSize = totalSizeResult.length > 0 ? totalSizeResult[0].totalSize : 0;
+    
+    const mediaStats = await Media.aggregate([
+      { $match: { projectId: new Media.base.Types.ObjectId(req.params.projectId) } },
+      {
+        $group: {
+          _id: '$type',
+          count: { $sum: 1 },
+          totalSize: { $sum: '$size' }
+        }
+      }
+    ]);
+    
+    const stats = {
+      totalFiles: await Media.countDocuments({ projectId: req.params.projectId }),
+      totalSize,
+      typeBreakdown: mediaStats.reduce((acc, stat) => {
+        acc[stat._id] = {
+          count: stat.count,
+          size: stat.totalSize
+        };
+        return acc;
+      }, {})
+    };
+    
+    res.json({ stats });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to fetch media statistics',
+      message: error.message
+    });
+  }
+});
+
+module.exports = router; 
+
+users.js
+const express = require('express');
+const User = require('../models/User');
+const Project = require('../models/Project');
+const { authMiddleware, adminMiddleware } = require('../middleware/auth');
+
+const router = express.Router();
+const Notification = require('../models/Notification');
+
+// Get all users (admin only)
+router.get('/', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const { page = 1, limit = 20, search, role, subscription } = req.query;
+    
+    const query = {};
+    
+    if (search) {
+      query.$or = [
+        { name: { $regex: search, $options: 'i' } },
+        { email: { $regex: search, $options: 'i' } }
+      ];
+    }
+    
+    if (role) {
+      query.role = role;
+    }
+    
+    if (subscription) {
+      query['subscription.plan'] = subscription;
+    }
+    
+    const users = await User.find(query)
+      .select('-password')
+      .sort({ createdAt: -1 })
+      .limit(limit * 1)
+      .skip((page - 1) * limit);
+    
+    const total = await User.countDocuments(query);
+    
+    res.json({
+      users,
+      pagination: {
+        page: parseInt(page),
+        limit: parseInt(limit),
+        total,
+        pages: Math.ceil(total / limit)
+      }
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to fetch users',
+      message: error.message
+    });
+  }
+});
+
+// Get user by ID
+router.get('/:userId', authMiddleware, async (req, res) => {
+  try {
+    // Users can only view their own profile unless they're admin
+    if (req.user._id.toString() !== req.params.userId && req.user.role !== 'admin') {
+      return res.status(403).json({
+        error: 'Access denied',
+        message: 'You can only view your own profile'
+      });
+    }
+    
+    const user = await User.findById(req.params.userId)
+      .select('-password')
+      .populate('stats');
+    
+    if (!user) {
+      return res.status(404).json({
+        error: 'User not found',
+        message: 'The requested user does not exist'
+      });
+    }
+    
+    // Get user's project statistics
+    const projectStats = await Project.aggregate([
+      { $match: { author: user._id } },
+      {
+        $group: {
+          _id: '$status',
+          count: { $sum: 1 }
+        }
+      }
+    ]);
+    
+    const collaborationStats = await Project.aggregate([
+      { $match: { 'collaborators.user': user._id } },
+      { $count: 'total' }
+    ]);
+    
+    const stats = {
+      projects: {
+        total: await Project.countDocuments({ author: user._id }),
+        ...projectStats.reduce((acc, stat) => {
+          acc[stat._id] = stat.count;
+          return acc;
+        }, {})
+      },
+      collaborations: collaborationStats.length > 0 ? collaborationStats[0].total : 0
+    };
+    
+    res.json({
+      user,
+      stats
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to fetch user',
+      message: error.message
+    });
+  }
+});
+
+// Update user (admin only or self)
+router.put('/:userId', authMiddleware, async (req, res) => {
+  try {
+    const { name, role, subscription, preferences, isActive } = req.body;
+    
+    // Check permissions
+    const isSelf = req.user._id.toString() === req.params.userId;
+    const isAdmin = req.user.role === 'admin';
+    
+    if (!isSelf && !isAdmin) {
+      return res.status(403).json({
+        error: 'Access denied',
+        message: 'You can only update your own profile'
+      });
+    }
+    
+    // Non-admin users can only update certain fields
+    const allowedUpdates = {};
+    if (name) allowedUpdates.name = name;
+    if (preferences) allowedUpdates.preferences = preferences;
+    
+    // Admin-only updates
+    if (isAdmin) {
+      if (role) allowedUpdates.role = role;
+      if (subscription) allowedUpdates.subscription = subscription;
+      if (isActive !== undefined) allowedUpdates.isActive = isActive;
+    }
+    
+    const user = await User.findByIdAndUpdate(
+      req.params.userId,
+      allowedUpdates,
+      { new: true, runValidators: true }
+    ).select('-password');
+    
+    if (!user) {
+      return res.status(404).json({
+        error: 'User not found',
+        message: 'The requested user does not exist'
+      });
+    }
+    
+    res.json({
+      message: 'User updated successfully',
+      user
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to update user',
+      message: error.message
+    });
+  }
+});
+
+// Delete user (admin only)
+router.delete('/:userId', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const user = await User.findById(req.params.userId);
+    if (!user) {
+      return res.status(404).json({
+        error: 'User not found',
+        message: 'The requested user does not exist'
+      });
+    }
+    
+    // Check if user has projects
+    const projectCount = await Project.countDocuments({ author: req.params.userId });
+    if (projectCount > 0) {
+      return res.status(400).json({
+        error: 'Cannot delete user',
+        message: 'User has existing projects. Please transfer or delete projects first.'
+      });
+    }
+    
+    // Remove user from all collaborations
+    await Project.updateMany(
+      { 'collaborators.user': req.params.userId },
+      { $pull: { collaborators: { user: req.params.userId } } }
+    );
+    
+    await User.findByIdAndDelete(req.params.userId);
+    
+    res.json({
+      message: 'User deleted successfully'
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to delete user',
+      message: error.message
+    });
+  }
+});
+
+// Search users for collaboration
+router.get('/search/collaboration', authMiddleware, async (req, res) => {
+  try {
+    const { query, limit = 10 } = req.query;
+    
+    if (!query || query.length < 2) {
+      return res.status(400).json({
+        error: 'Invalid search query',
+        message: 'Search query must be at least 2 characters long'
+      });
+    }
+    
+    const users = await User.find({
+      $and: [
+        { _id: { $ne: req.user._id } }, // Exclude current user
+        { isActive: true },
+        {
+          $or: [
+            { name: { $regex: query, $options: 'i' } },
+            { email: { $regex: query, $options: 'i' } }
+          ]
+        }
+      ]
+    })
+    .select('name email avatar subscription.plan')
+    .limit(parseInt(limit));
+    
+    res.json({ users });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to search users',
+      message: error.message
+    });
+  }
+});
+
+// Get user dashboard stats
+router.get('/:userId/dashboard', authMiddleware, async (req, res) => {
+  try {
+    // Users can only view their own dashboard unless they're admin
+    if (req.user._id.toString() !== req.params.userId && req.user.role !== 'admin') {
+      return res.status(403).json({
+        error: 'Access denied',
+        message: 'You can only view your own dashboard'
+      });
+    }
+    
+    const userId = req.params.userId;
+    
+    // Get project statistics
+    const projectStats = await Project.aggregate([
+      { $match: { author: new User.base.Types.ObjectId(userId) } },
+      {
+        $group: {
+          _id: '$status',
+          count: { $sum: 1 }
+        }
+      }
+    ]);
+    
+    // Get recent projects
+    const recentProjects = await Project.find({ author: userId })
+      .select('title description status updatedAt')
+      .sort({ updatedAt: -1 })
+      .limit(5);
+    
+    // Get collaboration invitations
+    const invitations = await Project.find({
+      'collaborators.user': userId,
+      'collaborators.status': 'pending'
+    })
+    .select('title description author')
+    .populate('author', 'name email');
+    
+    const stats = {
+      projects: {
+        total: await Project.countDocuments({ author: userId }),
+        ...projectStats.reduce((acc, stat) => {
+          acc[stat._id] = stat.count;
+          return acc;
+        }, {})
+      },
+      collaborations: await Project.countDocuments({
+        'collaborators.user': userId,
+        'collaborators.status': 'accepted'
+      }),
+      invitations: invitations.length,
+      recentProjects,
+      pendingInvitations: invitations
+    };
+    
+    res.json({ stats });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Failed to fetch dashboard statistics',
+      message: error.message
+    });
+  }
+});
+
+module.exports = router; 
+
+versions.js
+const express = require('express');
+const Project = require('../models/Project');
+const Chapter = require('../models/Chapter');
+const Version = require('../models/Version');
+const { authMiddleware, projectOwnershipMiddleware } = require('../middleware/auth');
+const Activity = require('../models/Activity');
+
+const router = express.Router({ mergeParams: true });
+const mongoose = require('mongoose');
+
+// List versions
+router.get('/project/:projectId/versions', authMiddleware, projectOwnershipMiddleware, async (req, res) => {
+  try {
+    const versions = await Version.find({ projectId: req.params.projectId }).sort({ createdAt: -1 });
+    res.json({ versions });
+  } catch (e) {
+    res.status(500).json({ error: 'Failed to list versions', message: e.message });
+  }
+});
+// Alias with plural
+router.get('/projects/:projectId/versions', authMiddleware, projectOwnershipMiddleware, async (req, res) => {
+  try {
+    const versions = await Version.find({ projectId: req.params.projectId }).sort({ createdAt: -1 });
+    res.json({ versions });
+  } catch (e) {
+    res.status(500).json({ error: 'Failed to list versions', message: e.message });
+  }
+});
+
+// Create version
+router.post('/project/:projectId/versions', authMiddleware, projectOwnershipMiddleware, async (req, res) => {
+  try {
+    const { versionTag, title, changelog } = req.body;
+    if (!versionTag) return res.status(400).json({ error: 'versionTag required' });
+
+    const project = await Project.findById(req.params.projectId).lean();
+    const chapters = await Chapter.find({ projectId: req.params.projectId }).sort({ order: 1 }).lean();
+
+    const snapshot = {
+      project: {
+        title: project.title,
+        description: project.description,
+        author: project.author,
+        coverImage: project.coverImage,
+        metadata: project.metadata,
+        settings: project.settings
+      },
+      chapters: chapters.map(c => ({
+        title: c.title,
+        content: c.content,
+        order: c.order
+      }))
+    };
+
+    const created = await Version.create({
+      projectId: req.params.projectId,
+      versionTag,
+      title: title || versionTag,
+      changelog: changelog || '',
+      status: 'draft',
+      snapshot,
+      createdBy: req.user._id
+    });
+    await Activity.create({ projectId: req.params.projectId, type: 'version_create', actor: req.user._id, message: `Created version ${versionTag}` });
+
+    // Optional: create baseline chapter revisions linked to this snapshot
+    try {
+      await Promise.all(
+        chapters.map(c => {
+          return Chapter.updateOne(
+            { _id: c._id },
+            { $push: { revisions: {
+              id: new mongoose.Types.ObjectId().toString(),
+              content: c.content || '',
+              editedBy: req.user._id,
+              changes: { added: 0, removed: 0, modified: 0 },
+              createdAt: new Date()
+            }}}
+          );
+        })
+      );
+    } catch (e) {
+      // Non-fatal
+      console.warn('Failed to create baseline revisions for version:', e.message);
+    }
+
+    res.status(201).json({ version: created });
+  } catch (e) {
+    res.status(500).json({ error: 'Failed to create version', message: e.message });
+  }
+});
+// Alias with plural
+router.post('/projects/:projectId/versions', authMiddleware, projectOwnershipMiddleware, async (req, res) => {
+  try {
+    const { versionTag, title, changelog } = req.body;
+    if (!versionTag) return res.status(400).json({ error: 'versionTag required' });
+
+    const project = await Project.findById(req.params.projectId).lean();
+    const chapters = await Chapter.find({ projectId: req.params.projectId }).sort({ order: 1 }).lean();
+
+    const snapshot = {
+      project: {
+        title: project.title,
+        description: project.description,
+        author: project.author,
+        coverImage: project.coverImage,
+        metadata: project.metadata,
+        settings: project.settings
+      },
+      chapters: chapters.map(c => ({
+        title: c.title,
+        content: c.content,
+        order: c.order
+      }))
+    };
+
+    const created = await Version.create({
+      projectId: req.params.projectId,
+      versionTag,
+      title: title || versionTag,
+      changelog: changelog || '',
+      status: 'draft',
+      snapshot,
+      createdBy: req.user._id
+    });
+
+    // Optional: create baseline chapter revisions linked to this snapshot
+    try {
+      await Promise.all(
+        chapters.map(c => {
+          return Chapter.updateOne(
+            { _id: c._id },
+            { $push: { revisions: {
+              id: new mongoose.Types.ObjectId().toString(),
+              content: c.content || '',
+              editedBy: req.user._id,
+              changes: { added: 0, removed: 0, modified: 0 },
+              createdAt: new Date()
+            }}}
+          );
+        })
+      );
+    } catch (e) {
+      console.warn('Failed to create baseline revisions for version:', e.message);
+    }
+
+    res.status(201).json({ version: created });
+  } catch (e) {
+    res.status(500).json({ error: 'Failed to create version', message: e.message });
+  }
+});
+
+// Publish/unpublish version
+router.put('/project/:projectId/versions/:versionTag/publish', authMiddleware, projectOwnershipMiddleware, async (req, res) => {
+  try {
+    const { published } = req.body;
+    const status = published ? 'published' : 'draft';
+    const updated = await Version.findOneAndUpdate(
+      { projectId: req.params.projectId, versionTag: req.params.versionTag },
+      { status },
+      { new: true }
+    );
+    if (!updated) return res.status(404).json({ error: 'Version not found' });
+    await Activity.create({ projectId: req.params.projectId, type: 'version_publish', actor: req.user._id, message: `${status === 'published' ? 'Published' : 'Unpublished'} version ${req.params.versionTag}` });
+    res.json({ version: updated });
+  } catch (e) {
+    res.status(500).json({ error: 'Failed to update version', message: e.message });
+  }
+});
+// Alias with plural
+router.put('/projects/:projectId/versions/:versionTag/publish', authMiddleware, projectOwnershipMiddleware, async (req, res) => {
+  try {
+    const { published } = req.body;
+    const status = published ? 'published' : 'draft';
+    const updated = await Version.findOneAndUpdate(
+      { projectId: req.params.projectId, versionTag: req.params.versionTag },
+      { status },
+      { new: true }
+    );
+    if (!updated) return res.status(404).json({ error: 'Version not found' });
+    res.json({ version: updated });
+  } catch (e) {
+    res.status(500).json({ error: 'Failed to update version', message: e.message });
+  }
+});
+
+module.exports = router;
+
+

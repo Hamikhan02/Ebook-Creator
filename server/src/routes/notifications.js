@@ -11,13 +11,27 @@ router.get('/', authMiddleware, async (req, res) => {
     const { page = 1, limit = 20, unread } = req.query;
     const query = { userId: req.user._id };
     if (unread === 'true') query.read = false;
+    
+    console.log('=== FETCH NOTIFICATIONS DEBUG ===');
+    console.log('User ID:', req.user._id);
+    console.log('Query:', query);
+    console.log('Unread filter:', unread);
+    
     const items = await Notification.find(query)
       .sort({ createdAt: -1 })
       .limit(parseInt(limit))
       .skip((parseInt(page) - 1) * parseInt(limit));
     const total = await Notification.countDocuments(query);
+    
+    console.log('Found notifications:', items.length);
+    console.log('Total notifications:', total);
+    items.forEach(item => {
+      console.log(`- ${item.type}: ${item.message} (read: ${item.read})`);
+    });
+    
     res.json({ notifications: items, pagination: { page: parseInt(page), limit: parseInt(limit), total } });
   } catch (e) {
+    console.error('Error fetching notifications:', e);
     res.status(500).json({ error: 'Failed to fetch notifications', message: e.message });
   }
 });

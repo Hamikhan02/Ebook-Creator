@@ -1,0 +1,73 @@
+{
+  "prescription_type": "comprehensive_pediatric",
+  "prescription_number": "RX-2024-8832",
+  "issue_date": "September 12, 2024",
+  "validity_period": "6 Months",
+  "refills_authorized": 3,
+  "patient_information": {
+    "full_name": "Kerby Alexander Rogers",
+    "date_of_birth": "March 15, 2017",
+    "age": "7 Years",
+    "gender": "Male",
+    "patient_id": "P-738492",
+    "insurance": "Blue Cross Blue Shield",
+    "policy_number": "BCBS-8847-2291",
+    "address": "123 Maple Street, Apartment 4B, Kansas City, Kansas 66160",
+    "phone": "+1 (555) 123-4567",
+    "emergency_contact": "Mary Rogers (Mother)",
+    "emergency_phone": "+1 (555) 987-6543"
+  },
+  "physician_information": {
+    "name": "Dr. Sarah Jennifer Chen, MD",
+    "specialty": "Pediatric Medicine",
+    "license_number": "MED-774829",
+    "clinic": "Children's Health Center",
+    "address": "789 Medical Plaza, Suite 200",
+    "phone": "+1 (555) 456-7890"
+  },
+  "medications": [
+    {
+      "drug_name": "Amoxicillin Suspension",
+      "strength": "400mg/5ml",
+      "form": "Oral Suspension",
+      "directions": "Take 5ml every 8 hours",
+      "duration": "10 days",
+      "quantity": "150ml",
+      "purpose": "Bacterial infection treatment"
+    },
+    {
+      "drug_name": "Ibuprofen Suspension",
+      "strength": "100mg/5ml",
+      "form": "Oral Suspension",
+      "directions": "Take 7.5ml every 6 hours as needed for pain",
+      "maximum_doses": "4 doses per day",
+      "quantity": "200ml",
+      "purpose": "Fever and pain management"
+    },
+    {
+      "drug_name": "Cetirizine Hydrochloride",
+      "strength": "5mg/5ml",
+      "form": "Oral Solution",
+      "directions": "Take 5ml once daily at bedtime",
+      "duration": "As needed for allergies",
+      "quantity": "150ml",
+      "purpose": "Allergy symptom relief"
+    }
+  ],
+  "allergies": [
+    "Penicillin (Severe reaction)",
+    "Shellfish (Moderate reaction)"
+  ],
+  "special_instructions": [
+    "Complete entire course of antibiotics",
+    "Take with food if stomach upset occurs",
+    "Shake suspensions well before use",
+    "Store at room temperature",
+    "Avoid dairy products 2 hours before/after antibiotics"
+  ],
+  "follow_up": {
+    "next_appointment": "October 15, 2024",
+    "reason": "Progress evaluation and medication review"
+  },
+  "full_text": "COMPREHENSIVE MEDICAL PRESCRIPTION PATIENT INFORMATION Full Name Kerby Alexander Rogers Date of Birth March 15 2017 Age 7 Years Gender Male Patient ID P 738492 Insurance Blue Cross Blue Shield Policy Number BCBS 8847 2291 CONTACT DETAILS Address 123 Maple Street Apartment 4B City Kansas City State Kansas ZIP 66160 Phone 1 555 123 4567 Emergency Contact Mary Rogers Mother Emergency Phone 1 555 987 6543 MEDICAL PROVIDER Physician Dr Sarah Jennifer Chen MD Specialty Pediatric Medicine License Number MED 774829 Clinic Childrens Health Center Address 789 Medical Plaza Suite 200 Phone 1 555 456 7890 Fax 1 555 456 7891 PRESCRIPTION DETAILS Date Issued September 12 2024 Prescription Number RX 2024 8832 Validity 6 Months from issue date Refills 3 Authorized Refills PRESCRIBED MEDICATIONS 1 PRIMARY MEDICATION Drug Name Amoxicillin Suspension Strength 400mg 5ml Form Oral Suspension Directions Take 5ml every 8 hours Duration 10 days Quantity 150ml Purpose Bacterial infection treatment 2 SUPPORTIVE MEDICATION Drug Name Ibuprofen Suspension Strength 100mg 5ml Form Oral Suspension Directions Take 7 5ml every 6 hours as needed for pain Maximum 4 doses per day Quantity 200ml Purpose Fever and pain management 3 ADDITIONAL MEDICATION Drug Name Cetirizine Hydrochloride Strength 5mg 5ml Form Oral Solution Directions Take 5ml once daily at bedtime Duration As needed for allergies Quantity 150ml Purpose Allergy symptom relief SPECIAL INSTRUCTIONS Complete entire course of antibiotics Take with food if stomach upset occurs Shake suspensions well before use Store at room temperature Avoid dairy products 2 hours before after antibiotics ALLERGIES Penicillin Severe reaction Shellfish Moderate reaction No known food allergies FOLLOW UP Next Appointment October 15 2024 Reason Progress evaluation and medication review PHYSICIAN SIGNATURE Dr Sarah Jennifer Chen MD Board Certified Pediatrician License MED 774829 Date September 12 2024 PHARMACY NOTES Dispense as written No substitutions allowed Verify insurance coverage Patient counseling provided"
+}

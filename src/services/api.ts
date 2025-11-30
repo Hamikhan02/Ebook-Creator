@@ -14,18 +14,17 @@ api.interceptors.request.use(
     const token = localStorage.getItem('token');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
-    } else {
-      // For development: add a dummy token if none exists
-      console.log('No token found, using development mode');
-      config.headers.Authorization = `Bearer dev-token`;
     }
+    // Remove development token injection to avoid auth confusion
     
-    // Debug logging for all requests
-    console.log('=== API REQUEST DEBUG ===');
-    console.log('URL:', config.url);
-    console.log('Method:', config.method);
-    console.log('Data:', config.data);
-    console.log('Headers:', config.headers);
+    // Debug logging for requests (only in development)
+    if (process.env.NODE_ENV === 'development') {
+      console.log('=== API REQUEST DEBUG ===');
+      console.log('URL:', config.url);
+      console.log('Method:', config.method);
+      console.log('Data:', config.data);
+      console.log('Has Auth Token:', !!token);
+    }
     
     return config;
   },
@@ -41,10 +40,12 @@ api.interceptors.response.use(
   },
   (error) => {
     if (error.response?.status === 401) {
-      // Token expired or invalid
+      // Token expired or invalid - clear auth state but don't redirect
       localStorage.removeItem('token');
       localStorage.removeItem('user');
-      window.location.href = '/login';
+      
+      // Dispatch a custom event to handle auth state clearing in components
+      window.dispatchEvent(new CustomEvent('auth-logout'));
     }
     return Promise.reject(error);
   }
@@ -193,12 +194,45 @@ export const versionsAPI = {
 
 // Notifications API (in-app)
 export const notificationsAPI = {
-  list: (page?: number, limit?: number, unread?: boolean) =>
-    api.get('/notifications', { params: { page, limit, unread } }),
+  list: (page?: number, limit?: number, unread?: boolean) => {
+    const params: any = {};
+    if (page) params.page = page;
+    if (limit) params.limit = limit;
+    if (unread) params.unread = unread;
+    
+    console.log('Fetching notifications with params:', params);
+    return api.get('/notifications', { params });
+  },
   markRead: (id: string) => api.put(`/notifications/${id}/read`),
   acceptInvite: (id: string) => api.post(`/notifications/${id}/accept`),
   declineInvite: (id: string) => api.post(`/notifications/${id}/decline`),
 };
+// Messages API
+export const messagesAPI = {
+  getByProject: (projectId: string, page?: number, limit?: number, before?: string) => {
+    console.log('API: Getting messages for project:', projectId);
+    return api.get(`/messages/project/${projectId}`, { 
+      params: { page, limit, before },
+      timeout: 8000 // 8 second timeout for messages API
+    });
+  },
+  
+  edit: (messageId: string, content: string) =>
+    api.put(`/messages/${messageId}`, { content }),
+  
+  delete: (messageId: string) =>
+    api.delete(`/messages/${messageId}`),
+  
+  getStats: (projectId: string) =>
+    api.get(`/messages/project/${projectId}/stats`),
+    
+  // Test endpoint
+  test: (projectId: string) => {
+    console.log('API: Testing messages endpoint for project:', projectId);
+    return api.get(`/messages/test/${projectId}`, { timeout: 5000 });
+  },
+};
+
 // AI API
 export const aiAPI = {
   summarize: (text: string) => api.post('/ai/summarize', { text }),

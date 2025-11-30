@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { X, Users, UserPlus, Crown, Eye, Edit3, MessageSquare, Search, Trash2, AlertCircle, Clock, FileText, Plus } from 'lucide-react';
+import { X, Users, UserPlus, Crown, Eye, Edit3, MessageSquare, Search, Trash2, AlertCircle, Clock, FileText, Plus, MessageCircle } from 'lucide-react';
 import { useEbookStore } from '../store/ebookStore';
 import { projectsAPI } from '../services/api';
 import { Collaborator } from '../types/ebook';
+import { ProjectChat } from './ProjectChat';
 
 interface CollaborationPanelProps {
   onClose: () => void;
@@ -62,7 +63,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
   const [searchResults, setSearchResults] = useState<Array<{ id: string; name: string; email: string }>>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [showSearchResults, setShowSearchResults] = useState(false);
-  const [activeTab, setActiveTab] = useState<'collaborators' | 'activity'>('collaborators');
+  const [activeTab, setActiveTab] = useState<'collaborators' | 'activity' | 'chat'>('collaborators');
   const [activities, setActivities] = useState<any[]>([]);
   const [loadingActivity, setLoadingActivity] = useState(false);
 
@@ -248,6 +249,19 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
               <span>Activity</span>
             </div>
           </button>
+          <button
+            onClick={() => setActiveTab('chat')}
+            className={`flex-1 py-3 px-4 text-center font-medium transition-colors ${
+              activeTab === 'chat' 
+                ? 'text-blue-600 border-b-2 border-blue-600' 
+                : 'text-gray-600 hover:text-gray-800'
+            }`}
+          >
+            <div className="flex items-center justify-center space-x-2">
+              <MessageCircle size={16} />
+              <span>Chat</span>
+            </div>
+          </button>
         </div>
 
         {/* Content */}
@@ -404,7 +418,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
                 )}
               </div>
             </div>
-          ) : (
+          ) : activeTab === 'activity' ? (
             /* Activity Feed */
             <div className="flex-1 p-6 overflow-y-auto">
               <h3 className="text-lg font-semibold text-gray-800 mb-4">Recent Activity</h3>
@@ -441,6 +455,14 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
                 </div>
               )}
             </div>
+          ) : (
+            /* Project Chat */
+            <div className="flex-1 flex flex-col">
+              <ProjectChat 
+                projectId={currentProject._id || currentProject.id}
+                projectTitle={currentProject.title}
+              />
+            </div>
           )}
         </div>
 
@@ -450,7 +472,9 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
             <p className="text-sm text-gray-500">
               {activeTab === 'collaborators' 
                 ? `${collaborators.length} collaborator${collaborators.length !== 1 ? 's' : ''}`
-                : `${mockActivityData.length} recent activities`
+                : activeTab === 'activity'
+                ? `${activities.length} recent activities`
+                : 'Real-time project chat'
               }
             </p>
             <div className="flex space-x-2">

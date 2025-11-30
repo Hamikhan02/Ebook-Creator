@@ -1,0 +1,39 @@
+{
+  "document_type": "legal_agreement",
+  "document_title": "Legal Agreement Contract",
+  "parties": {
+    "party_a": {
+      "full_name": "Johnathan Michael Doe",
+      "address": "123 Business Avenue, Suite 450, Karachi, Sindh 75500, Pakistan",
+      "phone": "+92-21-1234567",
+      "email": "john.doe@business.com"
+    },
+    "party_b": {
+      "company_name": "Legal Solutions Inc.",
+      "address": "456 Corporate Boulevard, Islamabad, Capital Territory 44000, Pakistan",
+      "phone": "+92-51-7654321",
+      "email": "contact@legalsolutions.pk"
+    }
+  },
+  "agreement_details": {
+    "contract_reference": "CT-2024-LEGAL-7890",
+    "effective_date": "November 28, 2024",
+    "termination_date": "November 27, 2025",
+    "duration": "12 Months",
+    "governing_law": "Pakistan Contract Act 1872"
+  },
+  "services": [
+    "Legal consultation and advisory services",
+    "Document drafting and review",
+    "Contract negotiation support",
+    "Compliance monitoring",
+    "Dispute resolution assistance"
+  ],
+  "financial_terms": {
+    "service_fee": "$5,000.00 USD per month",
+    "payment_schedule": "Monthly in advance",
+    "late_payment_fee": "2% per month",
+    "taxes": "All applicable taxes included"
+  },
+  "full_text": "LEGAL AGREEMENT CONTRACT PARTIES INVOLVED This Agreement is made between PARTY A Client Full Name Johnathan Michael Doe Address 123 Business Avenue Suite 450 City Karachi State Sindh ZIP 75500 Country Pakistan Phone 92 21 1234567 Email john doe business com PARTY B Service Provider Company Name Legal Solutions Inc Address 456 Corporate Boulevard City Islamabad State Capital Territory ZIP 44000 Country Pakistan Phone 92 51 7654321 Email contact legalsolutions pk AGREEMENT DETAILS Contract Reference CT 2024 LEGAL 7890 Effective Date November 28 2024 Termination Date November 27 2025 Contract Duration 12 Months Governing Law Pakistan Contract Act 1872 SCOPE OF SERVICES 1 Legal consultation and advisory services 2 Document drafting and review 3 Contract negotiation support 4 Compliance monitoring 5 Dispute resolution assistance FINANCIAL TERMS Service Fee 5000 00 USD per month Payment Schedule Monthly in advance Late Payment Fee 2 per month Taxes All applicable taxes included TERMS AND CONDITIONS Confidentiality Both parties agree to maintain confidentiality Intellectual Property All rights remain with respective parties Termination 30 days written notice required Liability Limited to direct damages only Force Majeure Neither party liable for unforeseen circumstances SIGNATURES Party A Signature Printed Name Johnathan Michael Doe Date Party B Signature Printed Name Ahmed R Khan Title Managing Director Date WITNESS Name Signature Date This document constitutes the entire agreement between parties"
+}

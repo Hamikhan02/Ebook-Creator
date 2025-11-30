@@ -1,0 +1,90 @@
+{
+  "document_type": "handwritten_greeting_card",
+  "document_description": "Birthday wishes and greetings handwritten note with exact line breaks",
+  "author": "Unknown",
+  "recipient": "YOU",
+  "occasion": "Birthday celebration",
+  "sentiment": "Positive and celebratory",
+  "exact_content": [
+    "Love welcome Thank hello",
+    "",
+    "YOU",
+    "",
+    "HAPPY happy",
+    "",
+    "happy hbd miss",
+    "",
+    "you", 
+    "",
+    "THANKS",
+    "",
+    "congrats happy",
+    "",
+    "hello",
+    "",
+    "LOVE",
+    "",
+    "Thank",
+    "",
+    "good Luck"
+  ],
+  "fields": [
+    {
+      "field_name": "opening_greetings",
+      "ground_truth_text": "Love welcome Thank hello"
+    },
+    {
+      "field_name": "primary_recipient", 
+      "ground_truth_text": "YOU"
+    },
+    {
+      "field_name": "celebration_words",
+      "ground_truth_text": "HAPPY happy"
+    },
+    {
+      "field_name": "birthday_greeting",
+      "ground_truth_text": "happy hbd miss"
+    },
+    {
+      "field_name": "personal_reference",
+      "ground_truth_text": "you"
+    },
+    {
+      "field_name": "appreciation",
+      "ground_truth_text": "THANKS"
+    },
+    {
+      "field_name": "congratulations",
+      "ground_truth_text": "congrats happy"
+    },
+    {
+      "field_name": "closing_greetings",
+      "ground_truth_text": "hello LOVE Thank good Luck"
+    }
+  ],
+  "word_categories": {
+    "greeting_words": ["Love", "welcome", "Thank", "hello"],
+    "celebration_words": ["HAPPY", "happy", "hbd", "congrats"],
+    "emotional_words": ["miss", "LOVE", "good Luck"],
+    "recipient_references": ["YOU", "you"],
+    "appreciation_words": ["THANKS", "Thank"]
+  },
+  "total_words": 18,
+  "unique_words": 11,
+  "sentiment_score": "positive",
+  "full_text": "Love welcome Thank hello YOU HAPPY happy happy hbd miss you THANKS congrats happy hello LOVE Thank good Luck",
+  "structured_text": {
+    "line1": "Love welcome Thank hello",
+    "line2": "YOU", 
+    "line3": "HAPPY happy",
+    "line4": "happy hbd miss",
+    "line5": "you",
+    "line6": "THANKS",
+    "line7": "congrats happy",
+    "line8": "hello",
+    "line9": "LOVE", 
+    "line10": "Thank",
+    "line11": "good Luck"
+  },
+  "ocr_expected_text": "Love welcome Thank hello YOU HAPPY happy happy hbd miss you THANKS congrats happy hello LOVE Thank good Luck"
+}
